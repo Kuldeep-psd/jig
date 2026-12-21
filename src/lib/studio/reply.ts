@@ -3,7 +3,7 @@ import { createParser } from "@openuidev/react-lang";
 
 import { bounds, type CanvasSize } from "./geometry";
 import { library, PIECES_OFF } from "./library";
-import { isUsable, withoutPieces } from "./program";
+import { atValues, isUsable, withoutPieces } from "./program";
 
 export type State = Record<string, unknown>;
 
@@ -68,23 +68,25 @@ export const isTool = (program: string) => uiOf(program)?.typeName === "Tool";
 export const titleIn = (program: string, fallback: string) =>
   String(uiOf(program)?.props?.title ?? fallback);
 
-/** Which step a reply is about, and whether it was a close call. Its first line says so while the rest is still arriving. */
-export function aimOf(program: string): { step?: "next" | "change"; on?: number; unsure: boolean } {
-  const first = program.match(/^\s*root\s*=\s*Reply\([^\n]*?,\s*"(next|change)"([^\n]*)\)[ \t]*$/m);
+/** Which step a reply is about, and whether it was a close call. `under` is the number of the step a new one goes under, when it doesn't go on top. */
+type Aim = { step?: "next" | "change"; on?: number; under?: number; unsure: boolean };
+
+/** Its first line says so while the rest is still arriving. */
+export function aimOf(program: string): Aim {
+  const first = program.match(
+    /^\s*root\s*=\s*Reply\([^\n]*?,\s*"(next|change|under)"([^\n]*)\)[ \t]*$/m,
+  );
   if (first) {
     const [, step, rest] = first;
-    return {
-      step: step as "next" | "change",
-      on: Number(rest.match(/^\s*,\s*(\d+)/)?.[1]) || undefined,
-      unsure: /,\s*true\s*$/.test(rest),
-    };
+    return aim(step, Number(rest.match(/^\s*,\s*(\d+)/)?.[1]), /,\s*true\s*$/.test(rest));
   }
   const { step, on, unsure } = read(program).root?.props ?? {};
-  return {
-    step: step === "next" || step === "change" ? step : undefined,
-    on: typeof on === "number" ? on : undefined,
-    unsure: unsure === true,
-  };
+  return aim(step, Number(on), unsure === true);
+}
+function aim(step: unknown, n: number, unsure: boolean): Aim {
+  const on = n || undefined;
+  if (step === "under") return { step: "next", under: on ?? 1, unsure }; // under everything, if it didn't say what
+  return { step: step === "next" || step === "change" ? step : undefined, on, unsure };
 }
 
 /** Up to three steps the reply suggests making next. */
@@ -95,9 +97,9 @@ export function ideasOf(program: string) {
     : [];
 }
 
-/** The values a person set, kept when a tool is revised, except where the model changed the default on purpose. */
+/** The values a person set, kept when a tool is revised, except where the model changed them on purpose. It was shown each one as the value the tool starts at. */
 export function carryOver(oldProgram: string, newProgram: string, state: State) {
-  const before = read(oldProgram).stateDeclarations ?? {};
+  const before = read(atValues(oldProgram, state)).stateDeclarations ?? {};
   const after = read(newProgram).stateDeclarations ?? {};
   return Object.fromEntries(
     Object.entries(state).filter(
@@ -109,7 +111,7 @@ export function carryOver(oldProgram: string, newProgram: string, state: State) 
 /** A tool as the model is shown it. Pieces the person removed are listed apart, so it doesn't bring them back. */
 export function asSent(program: string, { [PIECES_OFF]: off, ...state }: State) {
   const removed = (off as { value?: unknown } | undefined)?.value ?? off; // the renderer stores it as { value }
-  return { ...withoutPieces(program, removed), state };
+  return { ...withoutPieces(atValues(program, state), removed), state };
 }
 
 /** The canvas as the model is shown it. */

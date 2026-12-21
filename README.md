@@ -20,7 +20,7 @@ npm run dev
 
 Open http://localhost:3000.
 
-Without an API key, Jig runs on a few hand-written sample tools. "A clock face", "a symmetric leaf" and "a sunburst" are good ones to start with.
+Without an API key, Jig runs on a few hand-written sample tools. "A clock face", "a water lily" and "a sunburst" are good ones to start with.
 
 To have the model write the tools, create an OpenUI Gateway key with `npx @openuidev/cli@latest generate-api-key` and save it in `.env` as `THESYS_API_KEY`. The default model is Claude Sonnet 5.5, which needs [Gateway credits](https://www.openui.com/docs/gateway/pricing-credits) or your own provider key. To use a free model, add this line too:
 
@@ -42,7 +42,7 @@ You can also talk to Jig: press the microphone or ⌥V (Alt+V on Windows), say w
 6. Click the face in the sidebar. The tool that made it opens again, with the values you left.
 7. Ask for `night colours`. Every step changes, and one undo brings them all back.
 
-Everything can be handled directly too. Drag a shape to move it, or its corners to resize it. Arrow keys nudge, pinching zooms, and the usual shortcuts copy, paste, duplicate and undo. In the sidebar, drag a step to reorder it or double-click it to rename it. Clicking away puts a tool down.
+Everything can be handled directly too. Drag a shape to move it, or its corners to resize it. Arrow keys nudge, pinching zooms, and the usual shortcuts copy, paste, duplicate and undo. In the sidebar, drag a step to reorder it, double-click it to rename it, hide it or delete it. Shift-click several to group them. Clicking away puts a tool down.
 
 You can also draw by hand, resize the canvas, talk instead of typing, and export the result as SVG.
 

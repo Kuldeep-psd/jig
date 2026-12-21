@@ -296,65 +296,102 @@
   gap: var(--g1);
 }
 
-/* ---------- Colour: a square to press ---------- */
-.ui-swatches {
+/* ---------- Colour: small squares to press, in a well like any other value's ---------- */
+.ui-colours {
+  --size: 16px;
+  --apart: 8px;
+  flex-wrap: wrap; /* a long name and many colours take a line each */
+  gap: 0 var(--g3);
+  height: auto;
+  min-height: var(--c);
+}
+.ui-colours > span {
+  flex: 1 0 auto;
+  min-height: 28px;
+  max-width: 100%;
+}
+.ui-colours > div {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--g2);
-  padding: 4px 8px;
-} /* a card is just wide enough for six and the picker */
-.ui-swatch {
+  margin-left: auto;
+}
+.ui-colours > div > div {
+  display: flex;
+  gap: var(--apart);
+}
+.ui-colour {
   position: relative;
+  display: grid;
+  place-items: center;
   flex: none;
-  width: 20px;
-  height: 20px;
-  border-radius: var(--r-s);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16);
+  width: var(--size);
+  height: var(--c);
   cursor: pointer;
 }
-.ui-swatch::before {
+/* All of the height and half the gap can be pressed, not only the square */
+.ui-colour::after {
   content: "";
   position: absolute;
-  inset: -4px;
-  border-radius: 50%;
+  inset: 0 calc(var(--apart) / -2);
 }
-.ui-swatch:is([aria-checked="true"], [data-on]) {
-  box-shadow:
-    0 0 0 2px var(--surface),
-    0 0 0 4px var(--t1);
+.ui-colour::before {
+  content: "";
+  width: var(--size);
+  height: var(--size);
+  border-radius: 5px;
+  background: var(--colour);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.14);
+  outline: 1.5px solid transparent;
+  outline-offset: 2px;
+  transition:
+    outline-color 120ms,
+    scale 120ms var(--ease-out);
 }
-.ui-swatch:is(:focus-visible, :focus-within) {
+.ui-colour:hover::before {
+  scale: 1.125;
+}
+.ui-colour[aria-checked="true"]::before {
+  scale: 1;
+  outline-color: var(--t1);
+}
+.ui-colour:focus-visible {
   outline: none;
-  box-shadow:
-    0 0 0 2px var(--surface),
-    0 0 0 4px var(--knob);
 }
-.ui-swatch.is-none {
+.ui-colour:focus-visible::before {
+  outline-color: var(--knob-text);
+}
+.ui-colour.is-none::before {
   background: linear-gradient(to top right, #fff 45%, #e30613 45% 55%, #fff 55%);
 }
-.ui-swatch.is-any {
-  overflow: hidden;
-  background: conic-gradient(#e30613, #f2a516, #3f8f4a, #1f7fd1, #8a3fb0, #e30613);
+.ui-colour.is-any {
+  margin: 0 -2px 0 var(--apart);
+  color: var(--t3);
 }
-.ui-swatch.is-any input {
+.ui-colour.is-any::before {
+  display: none;
+}
+.ui-colour.is-any:is(:hover, :focus-within) {
+  color: var(--t1);
+}
+.ui-colour.is-any input {
   position: absolute;
-  inset: 0;
-  width: 100%;
+  z-index: 1;
+  inset: 0 calc(var(--apart) / -2);
+  width: calc(100% + var(--apart));
+  min-width: 0;
   height: 100%;
   opacity: 0;
   cursor: pointer;
 }
 @media (max-width: 899px) {
-  .ui-swatch {
-    width: 28px;
-    height: 28px;
+  .ui-colours {
+    --size: 24px;
+    --apart: 16px;
   }
-  .ui-swatches {
-    gap: 16px;
-    padding: 8px;
+  .ui-colour::before {
+    border-radius: 7px;
   }
-  .ui-swatch::before {
-    inset: -8px;
+  .ui-colour.is-any {
+    margin-right: 0;
   }
 }
 

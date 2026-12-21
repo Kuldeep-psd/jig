@@ -1,7 +1,7 @@
 /* How Jig's parts share the window. What each one looks like is in base.css.
    Five places, each with one job, and none of them moves or changes size with what is open:
-   the rail on the left is the drawing and its steps, the tools draw by hand, the canvas is in the middle, the prompt is under it,
-   and the panel on the right is whatever is open: its name and pieces, its values, and what you can do with it. */
+   the rail on the left is the drawing and its steps, the tools draw by hand, and the panel on the right is whatever is open.
+   What you and Jig say to each other is the main thing, so it has the middle: how Jig took it above the canvas, what comes next below. */
 .st-root {
   --rail: 240px;
   --panel: 264px;
@@ -171,24 +171,24 @@
   margin-top: auto;
 }
 
-/* ---------- The window: the tools, the canvas over the prompt, and the panel ---------- */
+/* ---------- The window: the tools, then how Jig took it, the canvas and the prompt in one column, and the panel ---------- */
 .st-main {
   position: relative;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) var(--panel);
-  grid-template-rows: minmax(0, 1fr) auto;
-  gap: var(--g3);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  column-gap: var(--g3);
   min-width: 0;
   min-height: 0;
   padding-left: var(--g3);
   background: var(--stage);
 }
 .st-tools {
-  grid-area: 1 / 1;
+  grid-area: 2 / 1;
   align-self: center;
   z-index: 2;
 }
-/* Everything but the tools and the prompt, so a drag can start beside the canvas */
+/* Everything but the tools, so a drag can start beside the canvas */
 .st-stage {
   grid-area: 1 / 2 / -1 / -1;
   position: relative;
@@ -198,15 +198,15 @@
   min-height: 0;
 }
 .st-art {
-  --above: 24px;
-  grid-area: 1 / 1;
+  --above: 0px;
+  grid-area: 2 / 1;
   container-type: size;
   position: relative;
   display: grid;
   place-items: center;
   min-width: 0;
   min-height: 0;
-  padding: var(--above) 8px 8px;
+  padding: var(--above) 8px;
 }
 .st-board {
   position: relative;
@@ -219,18 +219,59 @@
   user-select: none;
   color: var(--paper-ink);
 }
-.st-ask {
-  grid-area: 2 / 2;
-  z-index: 1;
-  justify-self: center;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: min(100%, 720px);
+/* How Jig took it: what it chose is lit, and the other ways are beside it. Always as tall, so the canvas stays put. */
+.st-top {
+  grid-area: 1 / 1;
+  display: grid;
+  align-items: center;
+  height: calc(var(--c) + 2 * 12px);
   min-width: 0;
-  margin-bottom: var(--g3);
 }
-.ts-bar:focus {
+/* While a tool arrives, its stand-in says the same thing */
+.st-top > .ts-about:not(:last-child) {
+  display: none;
+}
+.st-top .ts-about {
+  justify-self: center;
+  max-width: 100%;
+}
+.ts-assumed {
+  gap: var(--g2);
+}
+.ts-reading {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  border-radius: var(--r);
+  background: var(--fill);
+}
+.ts-reading .ui-btn[aria-pressed="true"] {
+  background: var(--fill-3);
+  color: var(--t1);
+  cursor: default;
+}
+/* The prompt, with what comes next said by Pip, who sits on the bar */
+.st-ask {
+  grid-area: 3 / 2;
+  z-index: 1;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 8px;
+  /* As wide as a square canvas, so their edges meet, but the same whatever shape the canvas is given */
+  width: min(100%, clamp(640px, 100dvh - 168px, 776px));
+  min-width: 0;
+  padding: 12px 8px var(--g3);
+  justify-self: center;
+  user-select: none;
+}
+/* The space around these belongs to knobs on the edge of the canvas */
+:is(.st-top, .st-ask) {
+  pointer-events: none;
+}
+:is(.st-top, .st-ask) > * {
+  pointer-events: auto;
+}
+.ts-where:focus {
   outline: none;
 }
 /* The wrap fades, not the header: it stays while a tool is remounted, so undo doesn't make the panel blink */
@@ -244,13 +285,12 @@
 /* ---------- Panel: what is open, from its name at the top to what you can do at the foot ---------- */
 @media (min-width: 900px) {
   .st-panel {
-    --foot: calc(var(--c) + 2 * var(--g3));
-    grid-area: 1 / 2 / -1 / -1;
+    grid-area: 1 / 2 / -1;
     position: relative;
     display: flex;
     flex-direction: column;
     min-height: 0;
-    padding: var(--g3) 8px var(--foot);
+    padding: var(--g3) 8px;
     border-left: 1px solid var(--line);
     background: var(--ground);
   }
@@ -258,7 +298,7 @@
     flex: 1;
     display: flex;
     flex-direction: column;
-    gap: 24px;
+    gap: 16px;
     min-height: 0;
   }
   /* The panel is the surface, so what stands in it has none of its own */
@@ -268,11 +308,16 @@
     background: none;
     box-shadow: none;
   }
+  /* Its parts stand in the column by themselves: the name, the values, and what to do */
   .st-panel .ts-bar {
-    flex: none;
-    display: flex;
-    flex-direction: column;
-    gap: 24px;
+    display: contents;
+  }
+  .st-panel .ts-details {
+    order: 1;
+    flex: 0 1 auto;
+  }
+  .st-panel .ts-actions {
+    order: 2;
   }
   .st-panel .ts-where {
     flex-direction: column;
@@ -301,45 +346,9 @@
     scrollbar-width: thin;
     scrollbar-color: var(--fill-3) transparent;
   }
-  .st-panel .ts-about {
-    align-items: stretch;
-  }
-  .st-panel .ts-about:has(> .ts-hint) {
-    margin-top: calc(-1 * var(--g3)); /* it belongs to the name above it */
-  }
-  .st-panel .ts-about > .ts-hint {
-    padding: 0 8px;
-    white-space: normal;
-  }
-  .st-panel .ts-assumed {
-    flex-wrap: wrap;
-    overflow: visible;
-    mask-image: none;
-  }
-  .st-panel .ts-assumed > span {
-    width: 100%;
-    margin: 0;
-    padding: 0 8px 4px;
-  }
-  .st-panel .ts-assumed > span:not(:first-child) {
-    padding-top: 8px;
-  }
-  .st-panel .ts-assumed .ui-btn {
-    max-width: 100%;
-  }
-  .st-panel .ts-progress {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-    padding: 0 8px;
-  }
   .st-panel .ts-details {
     gap: 24px;
     min-height: 0;
-  }
-  .st-panel .ts-actions {
-    position: absolute;
-    inset: auto 8px var(--g3);
   }
   .st-panel .ts-actions .ui-btn {
     flex: 1 1 auto;
@@ -347,6 +356,10 @@
   }
   .st-panel .ts-apply {
     flex: 1 1 50%;
+  }
+  .st-panel .ts-actions:has(> :nth-child(4)) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
   }
 }
 .st-board .st-whole {
@@ -357,7 +370,7 @@
   background: var(--stage);
   color: var(--t1);
 }
-[data-step] {
+.st-steps li {
   position: relative;
 }
 [data-drag] {
@@ -375,6 +388,75 @@
 [data-drop="below"]::after {
   inset: auto 8px -3px;
 }
+[data-into]::after {
+  left: 24px; /* it would be in the group */
+}
+/* A group's steps stand in from its name */
+[data-in] > :is(.st-step, .st-rename) {
+  padding-left: 24px;
+}
+.st-fold {
+  position: absolute;
+  inset: 0 auto 0 0;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  border-radius: var(--r);
+  color: var(--t3);
+}
+.st-fold:hover {
+  color: var(--t1);
+}
+.st-fold svg {
+  transition: rotate 180ms var(--ease-out);
+}
+.st-fold[aria-expanded="true"] svg {
+  rotate: 90deg;
+}
+li:has(> .st-fold) .st-num {
+  background: none;
+}
+/* Delete and hide, at the end of a row: while it is pointed at, open or focused. What hides a step stays in sight */
+.st-acts {
+  position: absolute;
+  pointer-events: none;
+  inset: 0 4px 0 auto;
+  display: flex;
+  align-items: center;
+}
+.st-acts .ui-btn {
+  color: var(--t3);
+  pointer-events: auto;
+}
+/* Out of sight they can't be pressed, so a tap on a closed row opens it */
+.st-steps
+  li:not(:has(:focus-visible, > :is([aria-pressed="true"], .is-on)))
+  .st-acts
+  .ui-btn:not([data-off] .st-eye) {
+  opacity: 0;
+  pointer-events: none;
+}
+@media (hover: hover) {
+  .st-steps li:hover .st-acts .ui-btn.ui-btn.ui-btn {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .st-steps li:hover > .st-step:not(:last-child) {
+    padding-right: 56px;
+  }
+}
+.st-acts .ui-btn:hover {
+  background: var(--fill-2);
+  color: var(--t1);
+}
+.st-steps
+  li:is([data-off], :has(:focus-visible), :has(> :is([aria-pressed="true"], .is-on)))
+  > .st-step:not(:last-child) {
+  padding-right: 56px;
+}
+[data-off] > .st-step > * {
+  opacity: 0.5;
+}
 .st-rename {
   width: 100%;
   background: var(--fill-2);
@@ -382,6 +464,12 @@
   font: inherit;
   cursor: text;
   user-select: text;
+}
+/* On a phone the panel is away while nothing is open, so this line says it, before the ideas */
+@media (min-width: 900px) {
+  .st-note {
+    display: none;
+  }
 }
 .st-none {
   padding: 6px 8px;
@@ -401,7 +489,6 @@
 }
 /* Words start where the words in a button start */
 .ts-about > .ui-note,
-.ts-assumed > span,
 .ts-progress {
   padding-left: 12px;
 }
@@ -432,7 +519,8 @@
   background: var(--fill-3);
 }
 .ts-where :focus-visible,
-.ts-assumed :focus-visible {
+.ts-assumed :focus-visible,
+.st-status :focus-visible {
   outline-offset: -2px;
 }
 .ts-parts {
@@ -459,12 +547,11 @@
   color: var(--t3);
   text-decoration: line-through;
 }
-.ts-assumed > span {
+.ts-assumed > .ui-label {
   flex: none;
-  margin-right: 4px;
   color: var(--t2);
-  font-size: 12px;
-  line-height: 16px;
+  font-size: 13px;
+  line-height: 20px;
 }
 .ts-actions {
   display: flex;
@@ -521,6 +608,7 @@
   animation: ui-fade linear both;
   animation-timeline: scroll(self block);
 }
+.ts-values > :empty, /* a knob of a form that isn't showing */
 .ts-details[hidden],
 .ts-panel[hidden],
 .ts-panel > [hidden] {
@@ -609,24 +697,33 @@
   display: flex;
   align-items: center;
   gap: var(--g1);
+  height: 60px;
+  padding-right: 10px;
+  background: #212128;
   transition: box-shadow 180ms;
 }
-.st-bar input {
+.st-bar:focus-within {
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.3);
+}
+.st-bar textarea {
   flex: 1;
   min-width: 0;
-  height: var(--c-l);
+  max-height: 44px; /* two whole lines, then it scrolls */
+  field-sizing: content;
   padding: 0 12px;
   background: none;
   color: var(--t1);
   font: inherit;
-  font-size: 15px;
-  text-overflow: ellipsis;
+  font-size: 16px;
+  line-height: 22px;
+  resize: none;
+  scrollbar-width: none;
   outline: none;
 }
-.st-bar input::placeholder {
+.st-bar textarea::placeholder {
   color: var(--t3);
 }
-.st-bar input:read-only {
+.st-bar textarea:read-only {
   cursor: default;
 }
 .st-pen {
@@ -652,32 +749,44 @@
   font: inherit;
 }
 @media (min-width: 1100px) and (pointer: fine) {
-  .st-bar:has(input:focus:placeholder-shown:not([data-voice])) .st-keyhint {
+  .st-bar:has(textarea:focus:placeholder-shown:not([data-voice])) .st-keyhint {
     display: flex;
   }
 }
-/* Always as tall as a small button, so the canvas doesn't move when a hint comes and goes */
+/* Always as tall as a button, so the canvas doesn't move when a hint comes and goes */
 .st-status {
   display: flex;
-  align-items: center;
-  justify-content: safe center;
+  align-items: safe center;
   gap: var(--g1);
-  min-height: var(--c-s);
-  margin: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
+  height: var(--c);
+  margin: 0 0 0 72px; /* clear of Pip */
   white-space: nowrap;
   color: var(--t2);
-  font-size: 12px;
-  line-height: 16px;
 }
-.st-status > .st-idea:first-of-type {
-  margin-left: 4px;
+.st-status > * {
+  flex: none;
+}
+.st-lead {
+  margin-right: 4px;
+}
+@media (min-width: 900px) {
+  .st-status:not(:has(.st-idea)) {
+    white-space: normal;
+    font-size: 12px;
+    line-height: 16px;
+  }
 }
 /* An error is shown whole, as the service wrote it */
 .st-status.is-error {
+  user-select: text;
+  height: calc(var(--c) + 16px); /* three lines, in the gaps around it */
+  margin-block: -12px -4px;
+  mask-image: none;
+  overflow-y: auto;
   white-space: normal;
   color: var(--danger);
+  font-size: 12px;
+  line-height: 16px;
 }
 .st-status svg {
   flex: none;
@@ -699,14 +808,14 @@
   background: var(--knob);
   animation: st-breathe 1.4s ease-in-out infinite;
 }
-.st-bar input[data-voice]:not([data-voice="opening"])::placeholder {
+.st-bar textarea[data-voice]:not([data-voice="opening"])::placeholder {
   color: var(--knob-text);
 }
-.st-bar:has(input[data-voice="writing"]) {
+.st-bar:has(textarea[data-voice="writing"]) {
   box-shadow: 0 0 0 1px rgb(91 75 255 / 0.5);
   overflow: hidden;
 }
-.st-bar:has(input[data-voice="writing"])::after {
+.st-bar:has(textarea[data-voice="writing"])::after {
   content: "";
   position: absolute;
   left: 0;
@@ -822,7 +931,7 @@
 }
 .st-over .ts-knob,
 .st-over .st-frame circle,
-.ts-add-point {
+.ts-add-hit {
   pointer-events: auto;
 }
 .st-over .st-frame rect {
@@ -878,12 +987,9 @@
   outline: none;
 }
 
-/* Knobs on the art: a soft lift, a grip ring when held, a click at each whole number */
+/* Knobs on the art. At rest, only the dots. The one in use shows its name and what it changes, and while it is held the rest gets out of the way. */
 .ts-knob {
   filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.25));
-}
-.ts-knurl {
-  animation: st-fade 120ms ease-out;
 }
 .ts-detent {
   transform-origin: 0 0;
@@ -899,20 +1005,67 @@
     transform: scale(1.15);
   }
 }
-.st-handles [data-open] .ts-knob,
-.ts-knob.is-linked {
-  filter: drop-shadow(0 0 2px var(--knob)) drop-shadow(0 0 12px rgb(91 75 255 / 0.9));
+.ts-guide,
+.ts-name {
+  opacity: 0;
+  transition: opacity 100ms;
+}
+.ts-knob:is([data-lit], .is-linked) .ts-name,
+.ts-handle:has(> .ts-knob:is([data-lit], .is-linked)) > .ts-guide {
+  opacity: 1;
+}
+/* One name at a time: the knob under the pointer comes before the one left open */
+.st-handles:has(.ts-knob:is([data-lit="hold"], [data-lit="hover"], .is-linked))
+  :is(
+    .ts-knob:not([data-lit="hold"], [data-lit="hover"], .is-linked) .ts-name,
+    .ts-handle:not(:has(.ts-knob:is([data-lit="hold"], [data-lit="hover"], .is-linked))) .ts-guide
+  ) {
+  opacity: 0;
+}
+.ts-knob[data-waits]:not([data-lit], .is-linked) {
+  opacity: 0;
+  pointer-events: none;
+}
+.st-handles:has([data-lit="hold"]) .ts-handle:not(:has([data-lit="hold"])),
+.st-over:has(.st-frame:active) .st-handles {
+  opacity: 0;
+}
+.st-over .st-frame,
+.st-over .st-frame polygon {
+  transition: opacity 100ms;
+}
+/* Beside knobs, the frame is the quieter of the two, and gone while one is in use */
+.st-over:has(.ts-knob) .st-frame:not(:hover, :active) polygon {
+  opacity: 0.4;
+}
+.st-over:has(.ts-knob:is([data-lit="hold"], [data-lit="hover"], .is-linked)) .st-frame {
+  opacity: 0;
+}
+/* Between the points of an outline, a plus under the pointer. A finger has none, so it adds from the panel. */
+.ts-add-hit {
+  cursor: copy;
 }
 .ts-add-point {
   fill: #fff;
   stroke: var(--knob);
-  stroke-width: 2;
+  stroke-width: 1.5;
   vector-effect: non-scaling-stroke;
-  opacity: 0.6;
-  cursor: copy;
+  pointer-events: none;
 }
-.ts-add-point:hover {
-  opacity: 1;
+.ts-add path {
+  fill: none;
+  stroke: var(--knob);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+.ts-add:not(:hover) :is(.ts-add-point, path) {
+  display: none;
+}
+@media (hover: none) {
+  .st-over .ts-add-hit {
+    pointer-events: none;
+  }
 }
 .st-board .ts-knob text {
   user-select: none;
@@ -1011,9 +1164,6 @@
 .st-chips .ui-btn:hover {
   background: rgb(11 11 14 / 0.1);
 }
-.st-chips .ts-glyph {
-  fill: var(--knob);
-}
 @container (max-height: 300px) {
   .st-empty-mark,
   .st-empty p {
@@ -1024,7 +1174,7 @@
 /* ---------- Compare: options side by side where the canvas was ---------- */
 .st-compare-layer {
   position: absolute;
-  inset: var(--above) 8px 8px;
+  inset: var(--above) 8px;
   display: flex;
   align-items: safe center;
   justify-content: center;
@@ -1146,25 +1296,23 @@
     filter: blur(14px);
   }
 }
-.st-handles .ts-knob {
-  transform-box: fill-box;
-  transform-origin: center;
+.st-handles .ts-dot {
   animation: st-pop 0.5s var(--spring) backwards;
 }
-.st-handles > :nth-child(2) .ts-knob,
-.st-handles .ts-knob:nth-child(2) {
+.st-handles > :nth-child(2) .ts-dot,
+.st-handles .ts-knob:nth-child(2) .ts-dot {
   animation-delay: 70ms;
 }
-.st-handles > :nth-child(3) .ts-knob,
-.st-handles .ts-knob:nth-child(3) {
+.st-handles > :nth-child(3) .ts-dot,
+.st-handles .ts-knob:nth-child(3) .ts-dot {
   animation-delay: 140ms;
 }
-.st-handles > :nth-child(4) .ts-knob,
-.st-handles .ts-knob:nth-child(4) {
+.st-handles > :nth-child(4) .ts-dot,
+.st-handles .ts-knob:nth-child(4) .ts-dot {
   animation-delay: 210ms;
 }
-.st-handles > :nth-child(n + 5) .ts-knob,
-.st-handles .ts-knob:nth-child(n + 5) {
+.st-handles > :nth-child(n + 5) .ts-dot,
+.st-handles .ts-knob:nth-child(n + 5) .ts-dot {
   animation-delay: 280ms;
 }
 @keyframes st-pop {
@@ -1279,15 +1427,12 @@
 .st-pip-tag[data-on] {
   opacity: 1;
 }
-.st-pip-tag.is-error {
-  color: var(--danger);
-}
 /* The hand-off: knobs wait, hidden, until Pip taps each one. */
-.st-root[data-tour] .st-handles .ts-knob:not(.is-dropped) {
+.st-root[data-tour] .st-handles .ts-knob:not(.is-dropped) .ts-dot {
   animation: none;
   opacity: 0;
 }
-.st-handles .ts-knob.is-dropped {
+.st-handles .ts-knob.is-dropped .ts-dot {
   animation-delay: 0ms;
 }
 
@@ -1296,6 +1441,10 @@
   .st-root {
     --rail: 200px;
     --panel: 232px;
+  }
+  :is(.st-top, .st-status) .ui-btn {
+    padding: 0 8px;
+    font-size: 12px;
   }
 }
 
@@ -1361,6 +1510,11 @@
     width: auto;
     max-width: 160px;
   }
+  /* There is no pointing with a finger, so only the open step makes room for them */
+  .st-steps li:has(> :is([aria-pressed="true"], .is-on)) > .st-step:not(:last-child) {
+    max-width: 232px;
+    padding-right: 72px;
+  }
   .st-undo {
     order: 3;
     margin: 0;
@@ -1414,8 +1568,31 @@
   }
   .st-ask {
     grid-area: 3 / 1;
+    flex-direction: column;
     width: 100%;
+    padding: 0;
+  }
+  .st-status {
+    height: var(--c-s);
     margin: 0;
+  }
+  .st-status.is-error {
+    height: auto;
+    margin-block: 0;
+  }
+  /* In the card, in the row it leaves between the name and the buttons */
+  .st-top {
+    z-index: 1;
+    align-self: start;
+    height: var(--c-s);
+    margin: calc(var(--g2) + var(--c) + var(--g1)) var(--g2) 0;
+  }
+  .st-top .ts-about {
+    justify-self: stretch;
+  }
+  :is(.st-top, .st-status) .ui-btn {
+    height: var(--c-s);
+    font-size: 12px;
   }
   .st-art {
     --above: 0px;
@@ -1433,20 +1610,15 @@
     display: none;
   }
   .ts-bar {
-    grid-row: 1;
+    grid-area: 1 / 1;
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-rows: var(--c) var(--c-s) var(--c);
     gap: var(--g1);
     align-items: center;
   }
-  .ts-where,
-  .ts-about {
+  .ts-where {
     grid-column: 1 / -1;
-  }
-  .ts-about {
-    grid-row: 2;
-    height: var(--c-s);
   }
   .ts-card-title {
     max-width: min(55%, 220px);
@@ -1465,23 +1637,23 @@
     display: none;
   }
   .ts-details {
-    grid-row: 3;
+    grid-area: 3 / 1;
     align-self: start;
     max-height: 100%;
   }
   .st-main:has(.has-card) .st-pip[data-mode="asleep"] {
     opacity: 0;
   } /* asleep, Pip makes room for the card */
-  .st-pip-tag.is-error {
-    display: none;
-  } /* the whole message is right under the prompt */
 
   .st-pen {
     display: inline-flex;
   }
-  .st-bar input {
-    padding: 0 8px;
-    font-size: 16px;
+  .st-bar {
+    height: auto;
+    padding-right: var(--g2);
+  }
+  .st-bar textarea {
+    padding-inline: 8px;
   }
   .st-bar button[type="submit"] {
     width: 44px;
@@ -1514,7 +1686,7 @@
 /* Its keyboard is up, for a number in the card: the prompt and what was assumed make room */
 @media (max-width: 559px) and (max-height: 560px) {
   .st-main:has(.ts-details input:focus) .st-ask,
-  .ts-about {
+  .st-top {
     display: none;
   }
   .ts-bar {
@@ -1541,7 +1713,8 @@
   .st-art {
     grid-area: 1 / 1 / -1 / 2;
   }
-  .ts-bar {
+  .ts-bar,
+  .st-top {
     grid-area: 1 / 2;
   }
   .ts-details {
@@ -1579,9 +1752,8 @@
   .ts-option,
   .ts-option .ts-option-art,
   .st-preview > *,
-  .st-handles .ts-knob,
+  .st-handles .ts-dot,
   .st-mic-live,
-  .ts-knurl,
   .ts-detent,
   .st-card-wrap,
   .ts-details,
@@ -1602,7 +1774,7 @@
     animation: none !important;
     transform: none !important;
   }
-  .st-bar:has(input[data-voice="writing"])::after {
+  .st-bar:has(textarea[data-voice="writing"])::after {
     left: 35%;
   }
   .st-board,

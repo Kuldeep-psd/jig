@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { Box, Place } from "@/lib/studio/geometry";
+import { settleSoon } from "@/lib/studio/knobs";
 import { toLocal } from "@/lib/studio/library";
 
 import { measured } from "./select";
@@ -99,7 +100,7 @@ export function useZoom({
     setNear({
       view: to,
       away: all
-        .filter((h) => !mine.includes(h) && !h.at.some((p) => within(to, p, 0)))
+        .filter((h) => !mine.includes(h) && !!h.at.length && !h.at.some((p) => within(to, p, 0)))
         .map((h) => h.i),
       of: piece,
     });
@@ -169,6 +170,7 @@ export function useZoom({
       if (k < 1) f = requestAnimationFrame(step);
       else {
         fly(svg, false);
+        settleSoon(handleG); // there is more room for knobs here, or less
       }
     };
     fly(svg, true);
@@ -178,7 +180,7 @@ export function useZoom({
       cancelAnimationFrame(f);
       fly(svg, false); // or the knobs stay hidden when something else moves the view
     };
-  }, [near, svg, view.x, view.y, view.w, view.h]);
+  }, [near, svg, handleG, view.x, view.y, view.w, view.h]);
 
   const leave = useCallback(() => {
     setNear(null);

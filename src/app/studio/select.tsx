@@ -153,7 +153,10 @@ export function useSelectionBox(steps: { el: SVGGElement | null; place?: Place }
 }
 
 type CardProps = {
-  count: number;
+  title: string;
+  /** One of these: a group can be taken apart, and other steps can be made one. */
+  onGroup?: () => void;
+  onUngroup?: () => void;
   box: Box | null;
   /** `live` while it is still being dragged. */
   onPlace: (p: Partial<Place>, live?: boolean) => void;
@@ -162,18 +165,32 @@ type CardProps = {
   onDone: () => void;
 };
 /** What can be done to several steps at once. */
-export function SelectionCard({ count, box, onPlace, onDuplicate, onDelete, onDone }: CardProps) {
+export function SelectionCard({
+  title,
+  onGroup,
+  onUngroup,
+  box,
+  onPlace,
+  onDuplicate,
+  onDelete,
+  onDone,
+}: CardProps) {
   return (
     <>
       <Header
         name="Selection"
-        where={<h2 className="ui-title ts-card-title">{count} steps selected</h2>}
+        where={<h2 className="ui-title ts-card-title">{title}</h2>}
         about={
           <p className="ui-note ts-hint">
-            Drag any of them to move them together. Shift-click a step to add it or take it out.
+            {onUngroup
+              ? "Drag any of them to move them all. Click a step to change it on its own."
+              : "Drag any of them to move them together. Shift-click a step to add it or take it out."}
           </p>
         }
       >
+        <button type="button" className="ui-btn is-filled" onClick={onGroup ?? onUngroup}>
+          {onGroup ? "Group" : "Ungroup"}
+        </button>
         <button type="button" className="ui-btn is-filled" onClick={onDuplicate}>
           Duplicate
         </button>

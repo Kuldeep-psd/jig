@@ -3,7 +3,16 @@
 import type { ElementNode } from "@openuidev/lang-core";
 
 import { placeWithin, repivot, type Box, type Place } from "./geometry";
-import { isBackground, statements } from "./program";
+import {
+  clearOf,
+  grouped,
+  newGroupName,
+  ownGroups,
+  regrouped,
+  ungrouped,
+  type Group,
+} from "./groups";
+import { assumptions, isBackground, statements } from "./program";
 
 export type Step = {
   id: string;
@@ -11,6 +20,9 @@ export type Step = {
   program: string;
   state: Record<string, unknown>;
   place?: Place;
+  /** Kept in the drawing, but not drawn. */
+  hidden?: boolean;
+  group?: Group;
 };
 
 /** The steps after an Edit, in the order they are drawn. */
@@ -51,7 +63,8 @@ function valuesOf({ program, state }: Step) {
 
 /** Gives a step new values. Names it doesn't have, and values of the wrong kind, are ignored. */
 function withValues(step: Step, values: unknown): Step {
-  const has = valuesOf(step);
+  const has = valuesOf(step),
+    form = assumptions(step.program).find((a) => a.form);
   const fits = Object.entries(values && typeof values === "object" ? values : {})
     .map(([k, v]): [string, unknown] => [k.startsWith("$") ? k : `$${k}`, v])
     .filter(([k, v]) => {
@@ -60,6 +73,7 @@ function withValues(step: Step, values: unknown): Step {
         has.has(k) &&
         v != null &&
         (old === undefined || kind(old) === kind(v)) &&
+        (k !== form?.name || form.ways.some((w) => w.value === v)) && // it can only draw the forms it has
         JSON.stringify(old) !== JSON.stringify(v)
       );
     });
@@ -70,11 +84,11 @@ function withValues(step: Step, values: unknown): Step {
 function recoloured(step: Step, from: string, to: string): Step {
   const same = (v: unknown) => typeof v === "string" && v.toLowerCase() === from.toLowerCase();
   const values = [...valuesOf(step)].filter(([, v]) => same(v)).map(([k]) => [k, to]);
-  // A swatch list offers colours rather than using them, and a default belongs to its value above.
+  // Swatches and options offer colours rather than using them, and a default belongs to its value above.
   const program = step.program
     .split("\n")
     .map((line) =>
-      /^\s*\$|Swatches\(|SegmentedControl\(/.test(line)
+      /^\s*\$|\bTool\(|Assumed\(|Swatches\(|SegmentedControl\(/.test(line)
         ? line
         : line.replace(/"([^"\\]*)"/g, (all, text) => (same(text) ? JSON.stringify(to) : all)),
     )
@@ -175,29 +189,68 @@ export function applyEdit(
         );
     } else if (typeName === "Copy") {
       const by = group(),
-        copies = loose.map((s) => ({
-          ...s,
-          id: newId(),
-          place: placeWithin(by, s.place ?? repivot(undefined, 500, 500)),
-        }));
+        copies = ownGroups(
+          loose.map((s) => ({
+            ...s,
+            id: newId(),
+            place: placeWithin(by, s.place ?? repivot(undefined, 500, 500)),
+          })),
+          newId,
+        );
       const after = steps.findLastIndex((s) => loose.includes(s)) + 1;
-      steps = [...steps.slice(0, after), ...copies, ...steps.slice(after)];
+      steps = regrouped(
+        [...steps.slice(0, after), ...copies, ...steps.slice(after)],
+        copies.map((s) => s.id),
+      );
       did("Copied", copies);
     } else if (typeName === "Order") {
       const rest = steps.filter((s) => !loose.includes(s)),
         [other] = props.other == null ? [] : named(props.other),
         ref = rest.findIndex((s) => s === other);
       const under = rest.findLastIndex((s) => isBackground(s.program)) + 1;
-      const at = {
+      const to = {
         front: rest.length,
         back: under,
         above: ref + 1,
         below: Math.max(under, ref),
       }[String(props.to)];
+      // A whole group stays a group: it goes past another one, not into it.
+      const whole =
+        !!loose[0]?.group &&
+        loose.every((s) => s.group?.id === loose[0].group?.id) &&
+        !rest.some((s) => s.group?.id === loose[0].group?.id);
+      const at = to !== undefined && whole ? clearOf(rest, to) : to;
       if (at === undefined || (ref < 0 && /above|below/.test(String(props.to)))) continue;
       const next = [...rest.slice(0, at), ...loose, ...rest.slice(at)];
       if (next.some((s, i) => s !== steps[i])) did("Reordered", loose);
-      steps = next;
+      steps = regrouped(
+        next,
+        loose.map((s) => s.id),
+      );
+    } else if (typeName === "Hide") {
+      const hidden = props.hidden !== false;
+      did(
+        hidden ? "Hid" : "Showed",
+        change(which, (s) => (!!s.hidden === hidden ? s : { ...s, hidden }), false),
+      );
+    } else if (typeName === "GroupSteps") {
+      const name = typeof props.name === "string" ? props.name.trim() : null;
+      if (name === null) {
+        const out = which.filter((s) => s.group);
+        steps = ungrouped(
+          steps,
+          out.map((s) => s.id),
+        );
+        did("Ungrouped", out);
+      } else {
+        const next = grouped(
+          steps,
+          which.map((s) => s.id),
+          { id: newId(), name: name || newGroupName(steps) },
+        );
+        if (next !== steps) did("Grouped", loose);
+        steps = regrouped(next, []);
+      }
     } else if (typeName === "Delete" && props.steps != null) {
       steps = steps.filter((s) => !which.includes(s));
       did("Deleted", which);

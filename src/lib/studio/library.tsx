@@ -3,9 +3,9 @@
 // parts, and the person makes the artwork by operating it. Shapes are the live preview of what
 // the tool will add; handles sit on the canvas and write the tool's $variables.
 import {
-  Fragment,
   cloneElement,
   createContext,
+  Fragment,
   useCallback,
   useContext,
   useEffect,
@@ -55,15 +55,25 @@ import {
   type Pt,
 } from "./geometry";
 import { Details } from "./details";
+import { pullCursor, settleSoon } from "./knobs";
 import { Icon, ICONS, KNOB, KNOB_EDGE, KNOB_HI, PipFace } from "./look";
-import { DRAW_KINDS, assumptions, controlPieces, isBackground, pathLines } from "./program";
+import {
+  DRAW_KINDS,
+  assumptions,
+  controlPieces,
+  isBackground,
+  pathLines,
+  tips,
+  type Tip,
+} from "./program";
 import { functions } from "./functions";
-import { Header } from "./header";
+import { Header, wheelAcross } from "./header";
+import { ColourField } from "./colour-field";
 import { NumberField } from "./number-field";
 
 /** What is picked out in the panel: one knob's values, or one control. */
-export type Detail = { handle: number; link: string } | { panel: number } | undefined;
-const linkOf = (d: Detail) => (d && "link" in d ? d.link : undefined);
+export type Detail = { handle: number; link: string } | undefined;
+const linkOf = (d: Detail) => d?.link;
 // ---------- Host context: where a tool draws, and what Apply does ----------
 export type StudioHost = {
   previewLayer: SVGGElement | null;
@@ -79,6 +89,7 @@ export type StudioHost = {
   program?: string;
   /** Where Compare lays out its options (covers the canvas). */
   compareLayer?: HTMLElement | null;
+  /** Whether the numbers behind the knobs show. Without it they always do. */
   /** The drawing so far, as SVG markup, for each option's preview. */
   drawingMarkup?: () => string;
   /** The person's current $variable values: option previews and picks start from these. */
@@ -118,14 +129,14 @@ export type StudioHost = {
     canLower: boolean;
     duplicate: () => void;
   };
+  /** The colours the person mixed, by control. Outlives the remount when a tool is changed. */
+  mixed?: { current: Map<string, string> };
   /** How far down the panel they are. Outlives the remount when a tool is changed. */
   scroll?: { current: number };
   /** What is arriving right now, in a few words, e.g. "Drawing the shapes". */
   busy?: string;
   /** While a new tool streams in: what has arrived so far, as a list the card carries on once OpenUI draws it. */
   progress?: ReactNode;
-  /** Asks for a change to the open tool, as if typed. */
-  ask?: (text: string) => void;
   /** Opens a tool program with these $variable values, editable. */
   pick?: (program: string, state: Record<string, unknown>) => void;
 };
@@ -616,11 +627,15 @@ const RadialLabels = defineComponent({
 });
 
 // ---------- Handles (direct manipulation on the canvas) ----------
-/** The knob nearest a point. Where knobs stand close their touch areas overlap, and the one drawn last would take every press. */
+/** The knob nearest a point, or the frame's corner. Where they stand close their touch areas overlap, and the one drawn last would take every press. */
 function nearestHit(layer: Element | null | undefined, x: number, y: number) {
   let best: Element | null = null,
     least = Infinity;
-  for (const hit of layer?.querySelectorAll(".ts-hit") ?? []) {
+  for (const hit of layer
+    ?.closest("svg")
+    ?.querySelectorAll(
+      ".ts-knob:is(:not([data-waits]), [data-lit], .is-linked) .ts-hit, .st-grab",
+    ) ?? []) {
     const b = hit.getBoundingClientRect(),
       far = Math.hypot(b.x + b.width / 2 - x, b.y + b.height / 2 - y);
     if (far < least) {
@@ -687,23 +702,57 @@ function useDrag(onMove: (x: number, y: number) => void, link?: string) {
   };
   return { active, bind };
 }
-const KNURL = Array.from({ length: 12 }, (_, i) => i * 30);
-/** A guide on the art: violet over a soft white line, so it shows on dark art as well as on paper. */
+/** What a knob changes, drawn on the art while it is pointed at or held: violet over a soft white line, so it shows on dark art as well as on paper. */
 function Guide({
   children,
-  opacity,
+  quiet,
 }: {
   children: ReactElement<SVGProps<SVGElement>>;
-  opacity: number;
+  /** How far it can go, rather than what it is now. */
+  quiet?: boolean;
 }) {
+  const line = {
+    vectorEffect: "non-scaling-stroke",
+    fill: "none",
+    strokeDasharray: quiet ? "4 6" : undefined,
+  } as const;
   return (
-    <g pointerEvents="none" opacity={opacity}>
-      {cloneElement(children, { stroke: "#fff", strokeWidth: 3.5, opacity: 0.7 })}
-      {cloneElement(children, { stroke: KNOB, strokeWidth: 1.5 })}
+    <g className="ts-guide" pointerEvents="none">
+      {cloneElement(children, {
+        ...line,
+        stroke: "#fff",
+        strokeWidth: 4,
+        opacity: quiet ? 0.4 : 0.7,
+      })}
+      {cloneElement(children, {
+        ...line,
+        stroke: KNOB,
+        strokeWidth: 1.5,
+        opacity: quiet ? 0.6 : 1,
+      })}
     </g>
   );
 }
-/** A machined knob: violet body, white collar, a dark hairline. Hovered or held, a ring of grip ticks turns with its value. */
+/** A measuring line from one end to the other, with a stop across each end. */
+function Measure({
+  from: [x1, y1],
+  to: [x2, y2],
+}: {
+  from: readonly [number, number];
+  to: readonly [number, number];
+}) {
+  const u = 9 * (useHost()?.unit ?? 1),
+    far = Math.hypot(x2 - x1, y2 - y1) || 1,
+    nx = (-(y2 - y1) / far) * u,
+    ny = ((x2 - x1) / far) * u;
+  const stop = (x: number, y: number) => `M ${x - nx} ${y - ny} L ${x + nx} ${y + ny}`;
+  return (
+    <Guide>
+      <path d={`M ${x1} ${y1} L ${x2} ${y2} ${stop(x1, y1)} ${stop(x2, y2)}`} />
+    </Guide>
+  );
+}
+/** A knob: one plain dot, whatever it does. The pointer shows which way it goes. Pointed at or held, it says its name and value, and its guide shows what it changes. */
 function Knob({
   x: atX,
   y: atY,
@@ -711,10 +760,13 @@ function Knob({
   value,
   active,
   bind,
-  shape = "circle",
   small,
   pulse,
   link,
+  also,
+  way,
+  cursor,
+  size,
 }: {
   x: number;
   y: number;
@@ -722,30 +774,27 @@ function Knob({
   value: string;
   active: boolean;
   bind: object;
-  shape?: "circle" | "diamond";
   small?: boolean;
   pulse?: number;
   link?: string;
+  /** Another knob's values that this one changes too. */
+  also?: string;
+  /** The way it is pulled, outward, in degrees from up. */
+  way?: number;
+  cursor?: "grab" | "move";
+  /** How long what it measures is. Too small on screen, and the knob waits until there is room. */
+  size?: number;
 }) {
   const host = useHost();
   const [hover, setHover] = useState(false);
-  const size = (host?.unit ?? 1) * (small ? 0.6 : 1);
-  const opened = !!link && linkOf(host?.zoom?.detail) === link;
-  const show = active || hover || opened,
-    r = active ? 16 : hover ? 14 : 12,
-    fill = show ? KNOB_HI : KNOB;
-  const spin = (value.match(/-?\d+(\.\d+)?/g) ?? []).reduce((t, n) => t + Number(n), 0) * 3;
-  const text = useRef<SVGTextElement>(null),
-    pill = useRef<SVGRectElement>(null);
-  // The pill fits its words once the font has drawn them.
-  useLayoutEffect(() => {
-    if (show && text.current && pill.current)
-      pill.current.setAttribute(
-        "width",
-        String(Math.max(48, text.current.getComputedTextLength() + 28)),
-      );
-  }, [show, label, value]);
-  const side = r * 1.83;
+  const unit = (host?.unit ?? 1) * (small ? 0.7 : 1),
+    turn = host?.turn ?? 0;
+  const open = linkOf(host?.zoom?.detail),
+    opened = !!open && (open === link || open === also);
+  const point = !size && way === undefined && !!link?.includes("."),
+    named = !point || active || hover || opened; // an outline can have a hundred points
+  const r = active || hover ? 12 : 10;
+  useLayoutEffect(() => settleSoon(host?.handleLayer));
   // It lights up only where a press would take it.
   const over = (e: RPointerEvent<SVGElement>) =>
     setHover(
@@ -755,93 +804,57 @@ function Knob({
   return (
     <g
       className="ts-knob"
-      data-knob={link}
+      data-knob={also ? `${link} ${also}` : link}
+      data-lit={active ? "hold" : hover ? "hover" : opened ? "open" : undefined}
+      data-x={atX}
+      data-y={atY}
+      data-size={size}
+      data-away={way}
+      data-unit={unit}
+      data-point={point || undefined}
       onPointerEnter={over}
       onPointerMove={over}
       onPointerLeave={() => setHover(false)}
     >
-      <g transform={`translate(${atX} ${atY}) rotate(${host?.turn ?? 0}) scale(${size})`}>
+      <g transform={`translate(${atX} ${atY}) rotate(${turn}) scale(${unit})`}>
         <circle
           className="ts-hit"
           r={30}
           fill="transparent"
-          style={{ cursor: active ? "grabbing" : "grab" }}
+          style={{
+            cursor:
+              way !== undefined && !cursor
+                ? pullCursor(way - turn)
+                : cursor === "grab" && active
+                  ? "grabbing"
+                  : (cursor ?? "move"),
+          }}
           {...bind}
         />
-        {show && (
-          <g className="ts-knurl" transform={`rotate(${spin % 360})`} pointerEvents="none">
-            {KNURL.map((a) => (
-              <line
-                key={a}
-                x1={0}
-                y1={-21}
-                x2={0}
-                y2={-26}
-                transform={`rotate(${a})`}
-                stroke={KNOB}
-                strokeWidth={2}
-                strokeLinecap="round"
-                opacity={0.9}
-              />
-            ))}
+        <g className="ts-dot">
+          <g
+            key={pulse}
+            className={pulse === undefined ? undefined : "ts-detent"}
+            pointerEvents="none"
+          >
+            <circle r={r + 2.5} fill="none" stroke={KNOB_EDGE} strokeWidth={1.5} />
+            <circle r={r} fill={active || hover ? KNOB_HI : KNOB} stroke="#fff" strokeWidth={4} />
           </g>
-        )}
-        <g
-          key={pulse}
-          className={pulse === undefined ? undefined : "ts-detent"}
-          pointerEvents="none"
-        >
-          {shape === "circle" ? (
-            <>
-              <circle r={r + 2.75} fill="none" stroke={KNOB_EDGE} strokeWidth={1.5} />
-              <circle r={r} fill={fill} stroke="#fff" strokeWidth={4} />
-            </>
-          ) : (
-            <g transform="rotate(45)">
-              <rect
-                x={-side / 2 - 2.75}
-                y={-side / 2 - 2.75}
-                width={side + 5.5}
-                height={side + 5.5}
-                rx={2}
-                fill="none"
-                stroke={KNOB_EDGE}
-                strokeWidth={1.5}
-              />
-              <rect
-                x={-side / 2}
-                y={-side / 2}
-                width={side}
-                height={side}
-                rx={1}
-                fill={fill}
-                stroke="#fff"
-                strokeWidth={4}
-              />
-            </g>
-          )}
         </g>
-        {show && !opened && (
-          <g pointerEvents="none" transform="translate(28 -28)">
+        {named && (
+          <g className="ts-name" pointerEvents="none">
             <rect
-              ref={pill}
-              x={0}
-              y={-20}
-              width={Math.max(
-                48,
-                (label ? label.length + value.length + 1 : value.length) * 11.5 + 28,
-              )}
-              height={40}
-              rx={20}
-              fill="rgba(11, 11, 14, 0.92)"
-              stroke="rgba(255, 255, 255, 0.12)"
-              strokeWidth={1}
+              height={36}
+              rx={9}
+              fill="#0b0b0e"
+              stroke="#fff"
+              strokeOpacity={0.25}
+              strokeWidth={1.5}
             />
             <text
-              ref={text}
-              x={14}
-              y={1}
-              fontSize={20}
+              x={12}
+              y={19}
+              fontSize={19}
               fontWeight={500}
               fill="#f4f4f6"
               dominantBaseline="central"
@@ -849,7 +862,7 @@ function Knob({
               style={{ fontVariantNumeric: "tabular-nums" }}
             >
               {label ? <tspan fill="#a3a3af">{label}</tspan> : null}
-              <tspan dx={label ? 6 : 0}>{value}</tspan>
+              <tspan dx={label ? 8 : 0}>{value}</tspan>
             </text>
           </g>
         )}
@@ -857,6 +870,8 @@ function Knob({
     </g>
   );
 }
+/** Knobs that sit on the tip of something turned by another knob: the tip sets both. */
+const Tips = createContext<(Tip & { sets: unknown })[]>([]);
 const fieldName = (statementId: string | undefined, key: string) => `${statementId ?? "h"}.${key}`;
 /** The same handles draw twice: as knobs on the art, and as rows of exact values. A string is the knob picked out, for rows that hold many. */
 const AsRow = createContext<boolean | string>(false);
@@ -897,7 +912,7 @@ const PointHandle = defineComponent({
             <div className="ui-pair">
               <NumberField
                 link={statementId}
-                glyph="diamond"
+                glyph
                 label="X"
                 name={`${name} X`}
                 value={x}
@@ -916,7 +931,7 @@ const PointHandle = defineComponent({
       return (
         <NumberField
           link={statementId}
-          glyph="diamond"
+          glyph
           label={`${name} ${freeX ? "X" : "Y"}`}
           value={freeX ? x : y}
           set={freeX ? fx.setValue : fy.setValue}
@@ -925,25 +940,21 @@ const PointHandle = defineComponent({
     }
     const { x: left, y: top, w, h } = bounds(host?.canvas ?? HOME);
     return (
-      <g>
-        {active && (
-          <Guide opacity={0.6}>
-            <path
-              vectorEffect="non-scaling-stroke"
-              strokeDasharray="6 6"
-              d={`M ${x} ${top} V ${top + h} M ${left} ${y} H ${left + w}`}
-            />
-          </Guide>
-        )}
+      <g className="ts-handle">
+        <Guide quiet>
+          <path
+            d={`${freeY ? `M ${x} ${top} V ${top + h}` : ""} ${freeX ? `M ${left} ${y} H ${left + w}` : ""}`}
+          />
+        </Guide>
         <Knob
           link={statementId}
           x={x}
           y={y}
           label={props.label}
-          value={`${fmt(x)}, ${fmt(y)}`}
+          value={freeX && freeY ? `${fmt(x)}, ${fmt(y)}` : fmt(freeX ? x : y)}
           active={active}
           bind={bind}
-          shape="diamond"
+          way={freeX && freeY ? undefined : freeX ? 90 : 0}
         />
       </g>
     );
@@ -986,7 +997,7 @@ const RadiusHandle = defineComponent({
       return (
         <NumberField
           link={statementId}
-          glyph="circle"
+          glyph
           label={props.label ?? "Radius"}
           value={r}
           set={f.setValue}
@@ -995,17 +1006,11 @@ const RadiusHandle = defineComponent({
         />
       );
     return (
-      <g>
-        <Guide opacity={active ? 0.9 : 0.5}>
-          <circle
-            cx={cx}
-            cy={cy}
-            r={r}
-            fill="none"
-            vectorEffect="non-scaling-stroke"
-            strokeDasharray="8 8"
-          />
+      <g className="ts-handle">
+        <Guide quiet>
+          <circle cx={cx} cy={cy} r={r} />
         </Guide>
+        <Measure from={[cx, cy]} to={[x, y]} />
         <Knob
           link={statementId}
           x={x}
@@ -1014,15 +1019,22 @@ const RadiusHandle = defineComponent({
           value={fmt(r)}
           active={active}
           bind={bind}
+          way={at}
+          size={r * 2}
         />
       </g>
     );
   },
 });
+/** The angle of a point from the centre, in degrees clockwise from 12 o'clock. */
+const turnTo = (dx: number, dy: number, snap: number) => {
+  const deg = ((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360;
+  return Math.round((snap > 0 ? (Math.round(deg / snap) * snap) % 360 : deg) * 10) / 10;
+};
 const AngleHandle = defineComponent({
   name: "AngleHandle",
   description:
-    "Drag around cx,cy to set an angle (degrees clockwise from 12 o'clock); binds angle to a $variable. The knob sits distance from the centre. snap rounds to steps (6 for minute marks, 30 for hours). When a LengthHandle sits on the same tip, put this knob part way along (distance about 0.6 of the length) so the two never overlap.",
+    "Drag around cx,cy to set an angle (degrees clockwise from 12 o'clock); binds angle to a $variable. The knob sits distance from the centre. snap rounds to steps (6 for minute marks, 30 for hours). With a LengthHandle from the same cx,cy at this same $variable, the two become one knob on the tip that sets both; give them names that start alike, Hour hand angle and Hour hand length.",
   props: z.object({
     angle: reactive(z.number()),
     cx: z.number(),
@@ -1038,19 +1050,18 @@ const AngleHandle = defineComponent({
       d = num(props.distance, 200),
       a = num(f.value),
       snap = num(props.snap),
-      row = useContext(AsRow);
-    const { active, bind } = useDrag((px, py) => {
-      let deg = (Math.atan2(px - cx, -(py - cy)) * 180) / Math.PI;
-      deg = (deg + 360) % 360;
-      if (snap > 0) deg = (Math.round(deg / snap) * snap) % 360;
-      f.setValue(Math.round(deg * 10) / 10);
-    }, statementId);
+      row = useContext(AsRow),
+      onTip = useContext(Tips).some((t) => t.angle === statementId);
+    const { active, bind } = useDrag(
+      (px, py) => f.setValue(turnTo(px - cx, py - cy, snap)),
+      statementId,
+    );
     const [x, y] = polar(cx, cy, d, a);
     if (row)
       return (
         <NumberField
           link={statementId}
-          glyph="circle"
+          glyph
           label={`${props.label ?? "Angle"} °`}
           value={a}
           set={f.setValue}
@@ -1059,20 +1070,13 @@ const AngleHandle = defineComponent({
           step={snap > 0 ? snap : 1}
         />
       );
+    if (onTip) return null;
     return (
-      <g>
-        {active && (
-          <Guide opacity={0.7}>
-            <circle
-              cx={cx}
-              cy={cy}
-              r={d}
-              fill="none"
-              vectorEffect="non-scaling-stroke"
-              strokeDasharray="4 10"
-            />
-          </Guide>
-        )}
+      <g className="ts-handle">
+        <Guide quiet>
+          <circle cx={cx} cy={cy} r={d} />
+        </Guide>
+        <Measure from={[cx, cy]} to={[x, y]} />
         <Knob
           link={statementId}
           x={x}
@@ -1081,6 +1085,9 @@ const AngleHandle = defineComponent({
           value={`${fmt(a)}°`}
           active={active}
           bind={bind}
+          way={a}
+          cursor="grab"
+          size={d}
         />
       </g>
     );
@@ -1106,17 +1113,31 @@ const LengthHandle = defineComponent({
       a = num(props.angle),
       L = num(f.value),
       row = useContext(AsRow);
+    const tip = useContext(Tips).find((t) => t.length === statementId),
+      turning = useStateField("tip.none", tip?.sets as typeof props.length | undefined);
+    // Along the hand only its length changes. It turns once it is clearly pulled to the side.
+    const held = useRef<{ angle: number; turns: boolean } | null>(null),
+      sideways = 12 * (useHost()?.unit ?? 1);
     const { active, bind } = useDrag((px, py) => {
-      const proj = (px - cx) * sin(a) - (py - cy) * cos(a);
-      f.setValue(Math.round(Math.min(num(props.max, 4000), Math.max(num(props.min, 0), proj))));
+      const dx = px - cx,
+        dy = py - cy,
+        pull = (held.current ??= { angle: a, turns: false }),
+        along = dx * sin(pull.angle) - dy * cos(pull.angle);
+      if (tip && (along < 0 || Math.abs(dx * cos(pull.angle) + dy * sin(pull.angle)) > sideways))
+        pull.turns = true;
+      if (pull.turns) turning.setValue(turnTo(dx, dy, tip?.snap ?? 0));
+      const far = pull.turns ? Math.hypot(dx, dy) : along;
+      f.setValue(Math.round(Math.min(num(props.max, 4000), Math.max(num(props.min, 0), far))));
     }, statementId);
-    const [x, y] = polar(cx, cy, L, a),
-      [gx, gy] = polar(cx, cy, num(props.max, L + 200), a);
+    useEffect(() => {
+      if (!active) held.current = null;
+    }, [active]);
+    const [x, y] = polar(cx, cy, L, a);
     if (row)
       return (
         <NumberField
           link={statementId}
-          glyph="diamond"
+          glyph
           label={props.label ?? "Length"}
           value={L}
           set={f.setValue}
@@ -1125,28 +1146,25 @@ const LengthHandle = defineComponent({
         />
       );
     return (
-      <g>
-        {active && (
-          <Guide opacity={0.7}>
-            <line
-              x1={cx}
-              y1={cy}
-              x2={gx}
-              y2={gy}
-              vectorEffect="non-scaling-stroke"
-              strokeDasharray="4 8"
-            />
+      <g className="ts-handle">
+        {tip && (
+          <Guide quiet>
+            <circle cx={cx} cy={cy} r={L} />
           </Guide>
         )}
+        <Measure from={[cx, cy]} to={[x, y]} />
         <Knob
           link={statementId}
           x={x}
           y={y}
-          label={props.label}
-          value={fmt(L)}
+          label={tip?.name ?? props.label}
+          value={tip ? `${fmt(L)}, ${fmt(a)}°` : fmt(L)}
           active={active}
           bind={bind}
-          shape="diamond"
+          also={tip?.angle}
+          way={a}
+          cursor={tip && "move"}
+          size={L}
         />
       </g>
     );
@@ -1171,8 +1189,7 @@ const WidthHandle = defineComponent({
       cy = num(props.cy),
       a = num(props.angle),
       w = num(f.value),
-      row = useContext(AsRow),
-      host = useHost();
+      row = useContext(AsRow);
     const { active, bind } = useDrag((px, py) => {
       const proj = (px - cx) * sin(a) - (py - cy) * cos(a);
       f.setValue(Math.round(Math.min(num(props.max, 4000), Math.max(num(props.min, 0), proj * 2))));
@@ -1183,7 +1200,7 @@ const WidthHandle = defineComponent({
       return (
         <NumberField
           link={statementId}
-          glyph="diamond"
+          glyph
           label={props.label ?? "Width"}
           value={w}
           set={f.setValue}
@@ -1192,19 +1209,8 @@ const WidthHandle = defineComponent({
         />
       );
     return (
-      <g>
-        <Guide opacity={active ? 0.9 : 0.6}>
-          <line x1={x} y1={y} x2={ox} y2={oy} vectorEffect="non-scaling-stroke" />
-        </Guide>
-        <circle
-          cx={ox}
-          cy={oy}
-          r={4 * (host?.unit ?? 1)}
-          fill={KNOB}
-          stroke="#fff"
-          strokeWidth={1.5 * (host?.unit ?? 1)}
-          pointerEvents="none"
-        />
+      <g className="ts-handle">
+        <Measure from={[ox, oy]} to={[x, y]} />
         <Knob
           link={statementId}
           x={x}
@@ -1213,7 +1219,8 @@ const WidthHandle = defineComponent({
           value={fmt(w)}
           active={active}
           bind={bind}
-          shape="diamond"
+          way={a}
+          size={w}
         />
       </g>
     );
@@ -1254,7 +1261,7 @@ const CountHandle = defineComponent({
       return (
         <NumberField
           link={statementId}
-          glyph="circle"
+          glyph
           label={props.label ?? "Count"}
           value={c}
           set={(v) => f.setValue(Math.round(v))}
@@ -1264,38 +1271,18 @@ const CountHandle = defineComponent({
       );
     const steps = hi - lo <= 24 ? Array.from({ length: hi - lo + 1 }, (_, i) => lo + i) : [];
     return (
-      <g>
-        <path
-          d={`M ${cx} ${cy - r} A ${r} ${r} 0 1 1 ${ex} ${ey}`}
-          fill="none"
-          stroke={KNOB}
-          vectorEffect="non-scaling-stroke"
-          strokeWidth={3}
-          opacity={active ? 0.5 : 0.25}
-          pointerEvents="none"
-        />
-        {/* A detent for every whole number: the dial clicks from one to the next. */}
-        <g pointerEvents="none">
-          {steps.map((n) => {
-            const t = ((n - lo) / Math.max(1, hi - lo)) * span,
-              [ax, ay] = polar(cx, cy, r - 7 * u, t),
-              [bx, by] = polar(cx, cy, r + 7 * u, t);
-            return (
-              <line
-                key={n}
-                x1={ax}
-                y1={ay}
-                x2={bx}
-                y2={by}
-                stroke={KNOB}
-                vectorEffect="non-scaling-stroke"
-                strokeWidth={2}
-                strokeLinecap="round"
-                opacity={n <= c ? 0.9 : active ? 0.6 : 0.3}
-              />
-            );
-          })}
-        </g>
+      <g className="ts-handle">
+        {/* The way round the dial, with a stop for every whole number it clicks to. */}
+        <Guide>
+          <path
+            d={`M ${cx} ${cy - r} A ${r} ${r} 0 1 1 ${ex} ${ey} ${steps
+              .map((n) => {
+                const t = ((n - lo) / Math.max(1, hi - lo)) * span;
+                return `M ${polar(cx, cy, r - 7 * u, t).join(" ")} L ${polar(cx, cy, r + 7 * u, t).join(" ")}`;
+              })
+              .join(" ")}`}
+          />
+        </Guide>
         <Knob
           link={statementId}
           x={x}
@@ -1305,6 +1292,9 @@ const CountHandle = defineComponent({
           active={active}
           bind={bind}
           pulse={active ? Math.round(c) : undefined}
+          way={a}
+          cursor="grab"
+          size={r * 2}
         />
       </g>
     );
@@ -1352,15 +1342,16 @@ function PointKnob({
     <g>
       {hasCurve(p) && (
         <>
-          <Guide opacity={0.7}>
-            <line
-              x1={x - bx}
-              y1={y - by}
-              x2={x + dx}
-              y2={y + dy}
-              vectorEffect="non-scaling-stroke"
-            />
-          </Guide>
+          <line
+            className="ts-arm"
+            x1={x - bx}
+            y1={y - by}
+            x2={x + dx}
+            y2={y + dy}
+            stroke={KNOB}
+            strokeWidth={1.5}
+            vectorEffect="non-scaling-stroke"
+          />
           <Knob x={x + dx} y={y + dy} value="Curve" active={out.active} bind={out.bind} small />
           <Knob x={x - bx} y={y - by} value="Curve" active={back.active} bind={back.bind} small />
         </>
@@ -1373,7 +1364,6 @@ function PointKnob({
         value={`${fmt(x)}, ${fmt(y)}`}
         active={anchor.active}
         bind={{ ...anchor.bind, onDoubleClick: () => onToggle(i) }}
-        shape="diamond"
       />
     </g>
   );
@@ -1531,24 +1521,30 @@ const PointsHandle = defineComponent({
       );
     }
     return (
-      <g>
+      <g className="ts-handle">
         {Array.from({ length: sides }, (_, i) => {
           const [x, y] = middle(whole, from + i, kind);
           return (
-            <circle
-              key={`add${i}`}
-              className="ts-add-point"
-              cx={x}
-              cy={y}
-              r={7 * unit}
-              onPointerDown={(e) => {
-                if (e.button) return;
-                e.stopPropagation();
-                add(i);
-              }}
-            >
-              <title>Add a point</title>
-            </circle>
+            <g key={`add${i}`} className="ts-add">
+              <circle
+                className="ts-add-hit"
+                cx={x}
+                cy={y}
+                r={16 * unit}
+                fill="transparent"
+                onPointerDown={(e) => {
+                  if (e.button) return;
+                  e.stopPropagation();
+                  add(i);
+                }}
+              >
+                <title>Add a point</title>
+              </circle>
+              <circle className="ts-add-point" cx={x} cy={y} r={5 * unit} />
+              <path
+                d={`M ${x - 6 * unit} ${y} h ${12 * unit} M ${x} ${y - 6 * unit} v ${12 * unit}`}
+              />
+            </g>
           );
         })}
         {pts.map((p, i) => (
@@ -1631,51 +1627,16 @@ const Swatches = defineComponent({
   }),
   component: function SwatchesView({ props, statementId }) {
     const f = useStateField(fieldName(statementId, "value"), props.value);
-    const colors = Array.isArray(props.colors) ? props.colors.slice(0, 6) : [];
+    const mixed = useContext(StudioContext)?.mixed;
     return (
-      <div className="ui-group">
-        {props.label && <span className="ui-label">{props.label}</span>}
-        <div
-          className="ui-swatches"
-          role="radiogroup"
-          aria-label={props.label ?? "Colour"}
-          onKeyDown={(e) => {
-            const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-            if (!step || !colors.length) return;
-            e.preventDefault();
-            const i =
-              (Math.max(0, colors.indexOf(String(f.value))) + step + colors.length) % colors.length;
-            f.setValue(colors[i]);
-            (e.currentTarget.children[i] as HTMLElement | undefined)?.focus();
-          }}
-        >
-          {colors.map((c, i) => (
-            <button
-              key={c}
-              type="button"
-              role="radio"
-              aria-checked={f.value === c}
-              tabIndex={f.value === c || (i === 0 && !colors.includes(String(f.value))) ? 0 : -1}
-              aria-label={c}
-              className={c === "none" ? "ui-swatch is-none" : "ui-swatch"}
-              style={c === "none" ? undefined : { background: c }}
-              onClick={() => f.setValue(c)}
-            />
-          ))}
-          <label
-            className="ui-swatch is-any"
-            data-on={!colors.includes(String(f.value)) || undefined}
-            style={colors.includes(String(f.value)) ? undefined : { background: String(f.value) }}
-          >
-            <input
-              type="color"
-              aria-label={`Any ${(props.label ?? "colour").toLowerCase()}`}
-              value={/^#[\da-f]{6}$/i.test(String(f.value)) ? String(f.value) : "#000000"}
-              onChange={(e) => f.setValue(e.target.value)}
-            />
-          </label>
-        </div>
-      </div>
+      <ColourField
+        id={statementId}
+        mixes={mixed}
+        label={props.label}
+        value={f.value}
+        colours={Array.isArray(props.colors) ? props.colors.slice(0, 6) : []}
+        set={f.setValue}
+      />
     );
   },
 });
@@ -1776,7 +1737,11 @@ const panelControl = z.union([
 ]);
 
 // ---------- Tool: the root every generated program fills in ----------
-type PieceNode = { typeName?: string; statementId?: string; props?: { when?: unknown } } | null;
+type PieceNode = {
+  typeName?: string;
+  statementId?: string;
+  props?: { when?: unknown; angle?: unknown };
+} | null;
 const pieceId = (n: PieceNode, i: number) => n?.statementId ?? `#${i}`;
 const pieceName = (n: PieceNode, i: number) => {
   const words = (n?.statementId ?? `${n?.typeName ?? "Piece"} ${i + 1}`)
@@ -1852,20 +1817,77 @@ function PositionControls() {
   );
 }
 
+/** One choice as a row to pick from. The way that matches the value now is lit, so dragging puts it out and pressing it goes back. */
+function Ways({
+  field: { value, setValue },
+  ways,
+  label,
+  leaves,
+}: {
+  field: { value: unknown; setValue: (v: never) => void };
+  ways: { value: unknown; label: string }[];
+  label: string;
+  /** The piece they are in may not be in the next one. */
+  leaves?: boolean;
+}) {
+  const host = useHost();
+  return (
+    <div className="ts-reading" role="group" aria-label={label}>
+      {ways.map((way) => (
+        <button
+          key={way.label}
+          type="button"
+          className="ui-btn"
+          aria-pressed={value === way.value}
+          disabled={host?.streaming || !host?.handleLayer}
+          onClick={() => {
+            if (value === way.value) return;
+            if (leaves && host?.zoom?.piece) host.zoom.go(null);
+            setValue(way.value as never);
+          }}
+        >
+          {way.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 const Assumed = defineComponent({
   name: "Assumed",
   description:
-    'One choice you made that the request left open. says names it in 1 to 4 plain words ("Numerals", "12 teeth"). value is the 1 to 3 other ways they might have meant it, each 1 to 4 words (["Bars", "Dots"]), or, for a choice a handle or a panel control changes, the one bare $variable that holds it.',
-  props: z.object({ says: z.string(), value: z.any() }),
-  component: () => null,
+    'One size, count, arrangement or colour the request left open, as a row of options: value is the bare $variable that holds it; ways are 2 or 3 values for it, the one you chose first, each with a label of 1 to 3 plain words: Assumed($teeth, [{value: 12, label: "12 teeth"}, {value: 8, label: "8 teeth"}, {value: 24, label: "24 teeth"}]).',
+  props: z.object({
+    value: reactive(z.union([z.string(), z.number()])),
+    ways: z.array(z.object({ value: z.union([z.string(), z.number()]), label: z.string() })),
+  }),
+  component: function AssumedView({ props, statementId }) {
+    const field = useStateField(fieldName(statementId, "assumed"), props.value);
+    return <Ways field={field} ways={props.ways} label="Options" />;
+  },
+});
+/** The forms a part can take, all of them already in its tool: picking one shows it, and the model isn't asked. */
+const Forms = defineComponent({
+  name: "Forms",
+  description:
+    'The 2 or 3 forms this part could take, all drawn in this Tool, as a row of options. value is the bare $variable that holds the form; ways are its values, the one you chose first, each 1 to 3 words as a person would say them: Forms($form, ["Numerals", "Bars", "Dots"]). Every way needs its own Show($form == "Bars", [...]) in shapes.',
+  props: z.object({ value: reactive(z.string()), ways: z.array(z.string()) }),
+  component: function FormsView({ props, statementId }) {
+    const field = useStateField(fieldName(statementId, "form"), props.value);
+    return (
+      <Ways
+        field={field}
+        ways={props.ways.map((w) => ({ value: w, label: w }))}
+        label="Form"
+        leaves
+      />
+    );
+  },
 });
 
-/** An assumption as the card shows it: the piece it leads to, and what opens there. */
-type Guess = ReturnType<typeof assumptions>[number] & { to: string | null; d: Detail; on: boolean };
 const Tool = defineComponent({
   name: "Tool",
   description:
-    'One tool for one step: one part of the drawing, which becomes one step. title names that part (1 to 3 words); hint says what can be shaped, in one short sentence. shapes are the live preview of what Apply adds to the drawing and must read the same $variables the handles write. handles go on the canvas where they act. panel holds what cannot be dragged on the art (colour, style, words), at most 3 controls. apply is the button label, a verb phrase like "Add ticks". assumed lists up to 3 choices you made that the request left open.',
+    'One tool for one step: one part of the drawing, which becomes one step. title names that part (1 to 3 words); hint says what can be shaped, in one short sentence. shapes are the live preview of what Apply adds to the drawing and must read the same $variables the handles write. handles go on the canvas where they act. panel holds what cannot be dragged on the art (colour, style, words), at most 3 controls. apply is the button label, a verb phrase like "Add ticks". assumed lists up to 2 choices you made that the request left open, each with other ways to have it.',
   props: z.object({
     title: z.string(),
     hint: z.string(),
@@ -1873,7 +1895,7 @@ const Tool = defineComponent({
     handles: z.array(handle),
     panel: z.array(panelControl).optional(),
     apply: z.string(),
-    assumed: z.array(Assumed.ref).optional(),
+    assumed: z.array(z.union([Forms.ref, Assumed.ref])).optional(),
   }),
   component: function ToolView({ props, renderNode }) {
     const host = useHost();
@@ -1889,8 +1911,10 @@ const Tool = defineComponent({
       () => (arriving || host?.frozen || !zooms ? [] : assumptions(host?.program ?? "")),
       [arriving, host?.frozen, host?.program, zooms],
     );
-    // The reading of the request whose other ways are open.
-    const [reading, setReading] = useState<string | null>(null);
+    const paired = useMemo(
+      () => (arriving || host?.frozen ? [] : tips(host?.program ?? "")),
+      [arriving, host?.frozen, host?.program],
+    );
     const list = (v: unknown) => (Array.isArray(v) ? v : []);
     const pieces = list(props.shapes) as PieceNode[],
       off = list(offField.value) as string[];
@@ -1915,7 +1939,7 @@ const Tool = defineComponent({
     useLayoutEffect(() => {
       if (values.current && scroll) values.current.scrollTop = scroll.current;
     }, [scroll]);
-    // A knob or an assumption leads to its row. From the keyboard, the focus goes there too.
+    // A knob leads to its row. From the keyboard, the focus goes there too.
     useEffect(() => {
       const row = picked && values.current?.querySelector("[data-on]");
       if (!row) return;
@@ -1963,11 +1987,13 @@ const Tool = defineComponent({
         const on =
           !(did.length && !left.length) &&
           !away.includes(i) &&
-          (lone || !did.length
+          (!did.length
             ? inside < 0
-            : inside < 0
-              ? seen.length > 1 || (!seen.length && !!shows[i])
-              : left.includes(inside));
+            : lone
+              ? seen.length > 0 || !!shows[i]
+              : inside < 0
+                ? seen.length > 1 || (!seen.length && !!shows[i])
+                : left.includes(inside));
         return {
           node,
           i,
@@ -1991,13 +2017,18 @@ const Tool = defineComponent({
       panel = here(props.panel, changes?.panel, [], changes?.shows),
       controls = panel.filter((c) => c.on);
     // Every value is there. Where the whole step sits comes last, and only outside its pieces.
-    const detail = z?.detail,
-      knob = detail && "link" in detail ? detail : null,
-      only = detail && "panel" in detail ? detail.panel : null,
+    const knob = z?.detail,
       sits = inside < 0 && !!host.position && !!(host.position.place || host.editing),
       open =
         !z ||
         (!!(handles.length || controls.length || sits) && !!(host.handleLayer || host.streaming));
+    // On the tip of a hand, one knob sets its length and its angle, as long as both are here.
+    const nodeOf = (id: string) =>
+      handles.find((h) => (h.node as PieceNode)?.statementId === id)?.node as PieceNode | undefined;
+    const onTips = paired.flatMap((t) => {
+      const sets = nodeOf(t.angle)?.props?.angle;
+      return sets && nodeOf(t.length) ? [{ ...t, sets }] : [];
+    });
     const title = String(props.title ?? ""),
       many = !!z && !arriving && (shown.length > 1 || gone.length > 0);
     const hint =
@@ -2006,87 +2037,34 @@ const Tool = defineComponent({
             .filter(Boolean)
             .join(" ")
         : handles.length
-          ? "Drag a knob to shape it, or set its exact value below."
+          ? "Drag a knob to shape it."
           : controls.length
-            ? "Set it below."
+            ? "Set it in the panel."
             : "Nothing to adjust here. Ask for a change below.";
-    // What the model chose for them, until they choose for themselves: each leads to where it can be changed.
-    const now = list(props.assumed) as ({ props?: { value?: unknown } } | null)[];
-    const assumed =
-      now.length !== guesses.length
-        ? []
-        : guesses.flatMap((g, i): Guess[] => {
-            const seen = g.pieces.filter((p) => shown.includes(p));
-            if (!seen.length || JSON.stringify(now[i]?.props?.value) !== JSON.stringify(g.value))
-              return [];
-            if (g.ways) return [{ ...g, to: null, d: undefined, on: reading === g.name }];
-            const to = lone || seen.length > 1 ? null : pieceId(pieces[seen[0]], seen[0]);
-            // Where each style brings its own control for a value, the one that is showing.
-            const live = (all: unknown, at: number[]) =>
-              at.find((n) => {
-                const c = list(all)[n] as PieceNode;
-                return !(c?.typeName === "Show" && c.props?.when === false);
-              }) ??
-              at[0] ??
-              -1;
-            const knobAt = live(props.handles, g.handles),
-              control = live(props.panel, g.panel);
-            const link =
-                knobAt < 0 ? undefined : (list(props.handles)[knobAt] as PieceNode)?.statementId,
-              d: Detail = link
-                ? { handle: knobAt, link }
-                : control < 0
-                  ? undefined
-                  : { panel: control };
-            return [
-              {
-                ...g,
-                to,
-                d,
-                on: (z?.piece ?? null) === to && !!d && picked === JSON.stringify(d),
-              },
-            ];
-          });
+    // What the model chose for them, with the other ways to have it. A form always shows, or there would be no way back from an empty one.
+    const now = list(props.assumed),
+      assumed =
+        now.length !== guesses.length
+          ? []
+          : now.filter(
+              (_, i) => guesses[i].form || guesses[i].pieces.some((p) => shown.includes(p)),
+            );
     const about =
       host.streaming && host.progress ? (
         host.progress
       ) : assumed.length ? (
-        <div className="ts-assumed ui-fade-x" role="group" aria-label="What Jig assumed">
-          <span>Jig assumed</span>
-          {assumed.map((a) => (
-            <button
-              key={a.name}
-              type="button"
-              className="ui-btn is-small is-filled"
-              aria-pressed={a.on}
-              disabled={host.streaming || !host.handleLayer}
-              onClick={() => {
-                setReading(a.ways && !a.on ? a.name : null);
-                z?.go(a.on ? null : a.to);
-                z?.show(a.on ? undefined : a.d);
-              }}
-            >
-              {a.says}
-            </button>
+        <div
+          className="ts-assumed ui-fade-x"
+          role="group"
+          aria-label="What Jig assumed"
+          onWheel={wheelAcross}
+        >
+          <span className="ui-label">Jig assumed</span>
+          {assumed.map((node) => (
+            <Fragment key={(node as PieceNode)?.statementId ?? now.indexOf(node)}>
+              {renderNode(node)}
+            </Fragment>
           ))}
-          {assumed
-            .filter((a) => a.ways && a.on)
-            .map((a) => (
-              <Fragment key={a.name}>
-                <span>Change to</span>
-                {a.ways!.map((way) => (
-                  <button
-                    key={way}
-                    type="button"
-                    className="ui-btn is-small is-filled"
-                    disabled={host.streaming}
-                    onClick={() => host.ask?.(`${way} instead of ${a.says.toLowerCase()}`)}
-                  >
-                    {way}
-                  </button>
-                ))}
-              </Fragment>
-            ))}
         </div>
       ) : hint ? (
         <p className="ui-note ts-hint" title={hint}>
@@ -2114,16 +2092,13 @@ const Tool = defineComponent({
           )}
         {host.handleLayer &&
           createPortal(
-            handles.map((h) => (
-              <g
-                key={h.i}
-                data-handle={h.i}
-                data-own={h.own || undefined}
-                data-open={h.i === knob?.handle || undefined}
-              >
-                {renderNode(h.node)}
-              </g>
-            )),
+            <Tips.Provider value={onTips}>
+              {handles.map((h) => (
+                <g key={h.i} data-handle={h.i} data-own={h.own || undefined}>
+                  {renderNode(h.node)}
+                </g>
+              ))}
+            </Tips.Provider>,
             host.handleLayer,
           )}
         <Header
@@ -2131,7 +2106,12 @@ const Tool = defineComponent({
           about={about}
           where={
             <>
-              <h2 className="ui-title ts-card-title" title={title}>
+              <h2
+                className="ui-title ts-card-title"
+                onPointerEnter={({ currentTarget: el }) => {
+                  el.title = el.scrollWidth > el.clientWidth ? title : ""; // only when it is cut short
+                }}
+              >
                 {many ? (
                   <button
                     type="button"
@@ -2255,15 +2235,6 @@ const Tool = defineComponent({
               if (scroll) scroll.current = e.currentTarget.scrollTop;
             }}
           >
-            {handles.length > 0 && (
-              <div className="ui-group ts-values" inert={host.streaming}>
-                {handles.map((h) => (
-                  <AsRow.Provider key={h.i} value={h.i === knob?.handle ? knob.link : true}>
-                    <div data-on={h.i === knob?.handle || undefined}>{renderNode(h.node)}</div>
-                  </AsRow.Provider>
-                ))}
-              </div>
-            )}
             {panel.length > 0 && (
               <div
                 className="ui-stack ts-panel"
@@ -2271,9 +2242,18 @@ const Tool = defineComponent({
                 inert={host.streaming}
               >
                 {panel.map((c) => (
-                  <div key={c.i} hidden={!c.on} data-on={(c.on && c.i === only) || undefined}>
+                  <div key={c.i} hidden={!c.on}>
                     {renderNode(c.node)}
                   </div>
+                ))}
+              </div>
+            )}
+            {handles.length > 0 && (
+              <div className="ui-group ts-values" inert={host.streaming}>
+                {handles.map((h) => (
+                  <AsRow.Provider key={h.i} value={h.i === knob?.handle ? knob.link : true}>
+                    <div data-on={h.i === knob?.handle || undefined}>{renderNode(h.node)}</div>
+                  </AsRow.Provider>
                 ))}
               </div>
             )}
@@ -2469,10 +2449,12 @@ function EdgeKnob({
   label,
   onMove,
   onHold,
+  way,
 }: {
   x: number;
   y: number;
   label: string;
+  way: number;
   onMove: (x: number, y: number) => void;
   onHold: (down: boolean) => void;
 }) {
@@ -2480,7 +2462,7 @@ function EdgeKnob({
   useEffect(() => {
     onHold(active);
   }, [active, onHold]);
-  return <Knob x={x} y={y} value={label} active={active} bind={bind} />;
+  return <Knob x={x} y={y} value={label} active={active} bind={bind} way={way} />;
 }
 const Canvas = defineComponent({
   name: "Canvas",
@@ -2516,6 +2498,7 @@ const Canvas = defineComponent({
               <EdgeKnob
                 x={right}
                 y={500}
+                way={90}
                 label={size}
                 onHold={setHeld}
                 onMove={(x) => set((x - 500) * 2, h)}
@@ -2523,6 +2506,7 @@ const Canvas = defineComponent({
               <EdgeKnob
                 x={500}
                 y={bottom}
+                way={180}
                 label={size}
                 onHold={setHeld}
                 onMove={(_, y) => set(w, (y - 500) * 2)}
@@ -2655,13 +2639,36 @@ const Delete = defineComponent({
   props: z.object({ steps }),
   component: () => null,
 });
+const Hide = defineComponent({
+  name: "Hide",
+  description:
+    "Takes steps out of sight without deleting them; hidden = false shows them again. For hide, show, turn off or on.",
+  props: z.object({ steps, hidden: z.boolean().optional() }),
+  component: () => null,
+});
+const GroupSteps = defineComponent({
+  name: "GroupSteps",
+  description:
+    "Keeps steps together under one name, so the person can move, hide or delete them as one. Leave out name to take them out of their group. Only when they ask to group or ungroup.",
+  props: z.object({ steps, name: z.string().optional() }),
+  component: () => null,
+});
 const Edit = defineComponent({
   name: "Edit",
   description:
-    "Changes steps that are already in the drawing, without a tool: new values, colours, position, size, order, copies or removal, for one step, several, or all of them. The actions are carried out in order, as one undo step. Every number is a step number from scene.",
+    "Changes steps that are already in the drawing, without a tool: new values, colours, position, size, order, copies, hiding, grouping or removal, for one step, several, or all of them. The actions are carried out in order, as one undo step. Every number is a step number from scene.",
   props: z.object({
     actions: z.array(
-      z.union([Values.ref, Recolour.ref, Move.ref, Copy.ref, Order.ref, Delete.ref]),
+      z.union([
+        Values.ref,
+        Recolour.ref,
+        Move.ref,
+        Copy.ref,
+        Order.ref,
+        Hide.ref,
+        GroupSteps.ref,
+        Delete.ref,
+      ]),
     ),
   }),
   component: () => null,
@@ -2685,11 +2692,11 @@ const Ask = defineComponent({
 const Reply = defineComponent({
   name: "Reply",
   description:
-    'The whole reply: ui is a Compare whenever the person wants to see more than one version (options, styles, ideas, alternatives, which looks better), even of one part; a Canvas to change the canvas\'s size or ratio; a Draw when they ask to draw by hand; an Edit to change several steps, or to move, reorder, copy or remove any; a Command for Jig\'s own buttons; an Ask when no reading is likely enough or Jig can\'t do it; otherwise a Tool to make or change one part. next holds the 2 or 3 parts to build after this one, in order, each a short request in the person\'s words. step goes with a Tool or a Compare once there is a drawing: "next" when ui is about another part, so the open one is kept as its own step; "change" when ui is a part that already exists, revised. on is the number of the saved step that ui revises; leave it out for the open tool. unsure is true only when the request could just as well mean the other of "next" and "change"; with "next", on then says which step it might have meant.',
+    'The whole reply: ui is a Compare whenever the person wants to see more than one version (options, styles, ideas, alternatives, which looks better), even of one part; a Canvas to change the canvas\'s size or ratio; a Draw when they ask to draw by hand; an Edit to change several steps, or to move, reorder, copy or remove any; a Command for Jig\'s own buttons; an Ask when no reading is likely enough or Jig can\'t do it; otherwise a Tool to make or change one part. next holds the 2 or 3 parts to build after this one, in order, each a short request in the person\'s words. step goes with a Tool or a Compare once there is a drawing: "next" when ui is about another part, so the open one is kept as its own step; "under" when that other part belongs behind steps already there; "change" when ui is a part that already exists, revised. on is the number of the saved step that ui revises; leave it out for the open tool. With "under", on is the number of the lowest step the new part goes behind. unsure is true only when the request could just as well mean the other of "next" and "change"; with "next", on then says which step it might have meant.',
   props: z.object({
     ui: z.union([Tool.ref, Compare.ref, Canvas.ref, Draw.ref, Edit.ref, Command.ref, Ask.ref]),
     next: z.array(z.string()).optional(),
-    step: z.enum(["change", "next"]).optional(),
+    step: z.enum(["change", "next", "under"]).optional(),
     on: z.number().optional(),
     unsure: z.boolean().optional(),
   }),
@@ -2702,6 +2709,7 @@ export const library = createLibrary({
     Reply,
     Tool,
     Assumed,
+    Forms,
     Compare,
     Option,
     Canvas,
@@ -2712,6 +2720,8 @@ export const library = createLibrary({
     Move,
     Copy,
     Order,
+    Hide,
+    GroupSteps,
     Delete,
     Command,
     Ask,
@@ -2742,7 +2752,7 @@ export const library = createLibrary({
   componentGroups: [
     {
       name: "Reply",
-      components: ["Reply", "Tool", "Assumed", "Compare", "Option", "Canvas", "Draw"],
+      components: ["Reply", "Tool", "Forms", "Assumed", "Compare", "Option", "Canvas", "Draw"],
     },
     {
       name: "Changes to the drawing",
@@ -2753,6 +2763,8 @@ export const library = createLibrary({
         "Move",
         "Copy",
         "Order",
+        "Hide",
+        "GroupSteps",
         "Delete",
         "Command",
         "Ask",
@@ -2805,13 +2817,13 @@ export const promptOptions = {
     "You are Jig. A person is making a vector drawing on a canvas whose centre is always 500,500. It is 1000 by 1000 unless they resized it; its current edges come with each request. You never draw the artwork yourself: the drawing grows one part at a time, and for each request you build the interface that one part needs: ONE tool that lets them make it with their own hands, the way a craftsman is handed exactly the right instrument, or, when they want to choose, a Compare of options that each open as that tool. When the request is about what is already in the drawing, you change exactly that and nothing else.",
   additionalRules: [
     'Output one program: root = Reply(ui, ideas), or root = Reply(ui, ideas, step) once there is a drawing, with ideas = ["…", "…"] as the last line. Pick ui from what the person asked for. A Compare whenever they want to see more than one version: options, styles, ideas, alternatives, variations, takes, "which looks better", or a number of versions ("3 of these"), even of a single part. Never squeeze those into one tool\'s switch. A Canvas when they want the canvas itself bigger, longer, wider or in another ratio. A Draw when they ask to draw by hand. An Edit, a Command or an Ask as described below. Otherwise a Tool to make or change one part: they operate it, and Apply adds its shapes to the drawing.',
-    'WHAT THE REQUEST DOES. Before choosing ui, settle two things: which steps the request is about, and what it does to them. Find the steps in scene by title, pieces, position and colour. "this" and "it" mean the open tool, else the steps in selected, else the step in the last entry of recent. "the X" means the step or piece that is X, even while another tool is open. "everything", "all" and "the drawing" mean every step. Then: (1) something the drawing does not have yet: a Tool for that one part, "next". (2) how one existing part looks or is shaped, or a new knob or control for it: its whole Tool revised, "change", with on when it is a saved step rather than the open tool: Reply(tool, ideas, "change", 2). Start from that step\'s own program and keep its $variable names. (3) the same kind of change to several steps, a new palette or mood for the drawing, or moving, resizing, turning, reordering, copying or removing whole steps: Edit. (4) undo, redo, add, discard, export, or going to a saved step with no change named ("let me work on the hills", "back to the face"): Command. Never answer that with the Tool of that step. (5) replacing a part with a different one ("make the hands arrows", "swap the sun for a moon"): change that step, never a second one on top of it.',
+    'WHAT THE REQUEST DOES. Before choosing ui, settle two things: which steps the request is about, and what it does to them. Find the steps in scene by title, pieces, position and colour. "this" and "it" mean the open tool, else the steps in selected, else the step in the last entry of recent. "the X" means the step or piece that is X, even while another tool is open. "everything", "all" and "the drawing" mean every step. Then: (1) something the drawing does not have yet: a Tool for that one part, "next". It goes on top of every step, so when it belongs behind steps it overlaps, because the request says under, beneath or behind, or because the real thing is behind them (a stem and leaves behind a flower head, a pad under a water lily, a pole behind a sign, a shadow), say "under" instead, with the number of the lowest step it goes behind: Reply(tool, ideas, "under", 1). "Under" can also mean lower down, with no overlap, and then "next" is right. A Backdrop goes to the back by itself. (2) how one existing part looks or is shaped, or a new knob or control for it: its whole Tool revised, "change", with on when it is a saved step rather than the open tool: Reply(tool, ideas, "change", 2). Start from that step\'s own program and keep its $variable names, its Forms and its Assumed rows. (3) the same kind of change to several steps, a new palette or mood for the drawing, or moving, resizing, turning, reordering, copying or removing whole steps: Edit. (4) undo, redo, add, discard, export, or going to a saved step with no change named ("let me work on the hills", "back to the face"): Command. Never answer that with the Tool of that step. (5) replacing a part with a different one ("make the hands arrows", "swap the sun for a moon"): change that step, never a second one on top of it.',
     "Never add a part that repeats or covers one the drawing already has when the request is about that one: change it where it is. Never touch a step the request is not about. A colour or value named for one part is for that part only.",
     "For a new palette, one Edit covers every step: give each step the colours it should have with Values where a $variable holds the colour and Recolour where the program writes it in place, keep enough contrast between a part and what is behind it, and leave no step in the old palette by accident.",
     "Ask only when two readings are about equally likely and a wrong guess would be a nuisance to undo, when nothing in the drawing matches what they name, or when Jig can't do it (gradients, photos, animation, blur, opening files); then the choices are the nearest things it can do. Never fake what it can't do, such as bands of colour for a gradient, unless they pick that choice. Otherwise take the likeliest reading and set unsure if it was close. Do not ask about taste, sizes or colours: pick, and list it in assumed.",
     'ONE PART AT A TIME. A drawing is made of steps: each Tool makes one part, the person shapes it with their own hands, and it becomes a step before the next part is made. Never make the whole thing at once. When they name something built from several parts (a lighthouse, a clock, a cat, a sailing boat, a landscape), make only the part the others are built on (the tower, the clock face, the head without ears, the hull, the hills) and offer the rest as ideas. When the request itself lists several parts, make the first and offer the others. Title the Tool after the part it makes ("Tower", not "Lighthouse").',
-    "A part is what the person would move or delete as one thing. Matching things are one part (twelve hour marks, both ears, a pair of hands on a clock). Give shapes one named statement for it (tower), and a second or third only for a piece that means nothing on its own (the hub of a hand, the core of a sunburst), never for another part of the subject (a roof on the walls, a stripe round the tower).",
-    "Give the part 2 to 5 things to change in all: the knobs that matter most for this step, and one colour with 3 or 4 swatches, each with its own $variable ($towerHeight, $towerColor). The reply has to be short to arrive fast.",
+    "A part is what the person would move or delete as one thing. Matching things are one part (twelve hour marks, both ears, a pair of hands on a clock). Give shapes one named statement for it (tower), or one for each of its Forms, and a second or third only for a piece that means nothing on its own (the hub of a hand, the core of a sunburst), never for another part of the subject (a roof on the walls, a stripe round the tower).",
+    "Give the part 2 to 5 things to change in all: the knobs that matter most for this step, and one colour with 3 or 4 swatches, each with its own $variable ($towerHeight, $towerColor). The reply has to be short to arrive fast, apart from the other forms described under assumed.",
     'ideas are the next 2 or 3 parts, in the order you would build them, each one part in a few plain words the person could have typed ("the lamp room on top", "a rock underneath"). Never a change to the part you just made, and never something the drawing already has.',
     '"removed" beside the open tool holds pieces the person took out of it: never put them in your reply, unless the request asks for that piece back.',
     "A Compare is also about one part: versions of the tower, not of the whole lighthouse. It holds ONE Tool, written as its own statement and passed by name, and 2 to 4 Options. Each Option is a set of values for that Tool's $variables, so every option previews on the drawing and, once picked, stays editable with the same handles. Make the options differ visibly. When they need different shapes (numerals, bars, dots), declare $style, gate each style's shapes with Show($style == \"dots\", [...]) and its handles with a Show of the same condition, and set style in each Option to one of those exact values. Give each style the knobs its own shapes need.",
@@ -2823,27 +2835,31 @@ export const promptOptions = {
     `A triangle, pentagon, hexagon or any other regular shape with straight sides is one Polygon, its fill and its outline in the same call. Its number of sides is always a $variable with a CountHandle from 3 to 12 (higher when they ask for more sides), on a ring at 0.6 of its radius, even when they named the shape, so they can try others; its RadiusHandle takes -360 / $sides as at, plus its turn if it has one, which keeps that knob on a corner. A square is a Rect with one $side for both its width and height, sized by WidthHandle($side, 500, 500, 90). Making a round part into one swaps its Circle for a Polygon and keeps its other $variables and knobs. To round its corners, keep the Polygon and set round to a $round with LengthHandle($round, @PolarX(cx, $r, 360 / $sides), @PolarY(cy, $r, 360 / $sides), 360 / $sides + 180, "Corner rounding", 0, $r * 0.5), starting at about 60; a Shape with straight sides rounds the same way and a Rect by its rx. Never build one from triangles or petals, and never draw a shape's fill and its outline as two shapes that have to match.`,
     "Give the person the measurements they would name out loud: how long, how wide, how tall, where it is widest, how narrow the neck. A form with its own outline is a Shape whose points are written from those $variables, such as [500 - $width / 2, 790 - $widest], 3 to 6 points for each side, listed in the order a pen would meet them going round the edge (half a heart: the dip, the top of the lobe, the widest point, the tip), with a LengthHandle or WidthHandle for each. If it is symmetric, draw one half inside Mirror, going from the axis at one end to the axis at the other, touching it nowhere between. Use a sharp corner, [x, y, 0, 0], only where the real thing has one, such as either end of a flat base. Only an outline that has no such measurements (a cloud, a coastline, a ridge of peaks, a splash) keeps its points in a $variable list with a PointsHandle, 4 to 10 of them. Never give a bare position, such as the Y of a tip or a base, as the knob for a length or a height: the frame round the tool already moves the part.",
     'Bind handles and controls to bare $variables, e.g. AngleHandle($tilt, 500, 500, 300, "Tilt"). An expression in a bound slot cannot be dragged, and neither can an item of a list ($p[0]): give a point its own two $variables ($px, $py) with PointHandle, or keep several in one list with PointsHandle.',
-    "Build on the existing drawing: scene gives where each step and the open tool really are (measured boxes and centres, in canvas units), so place new parts against those; a step's state holds the values the person set. Never redraw an existing step, except the open tool when you are changing it. Draw only what was asked: no sky, ground or background of your own.",
+    "Build on the existing drawing: scene gives where each step and the open tool really are (measured boxes and centres, in canvas units), so place new parts against those; a step's program starts at the values it has now, and its state lists the ones the person set; keep them unless the change is about them. A step marked hidden is not drawn, and group is the name of the group it is in. Never redraw an existing step, except the open tool when you are changing it. Draw only what was asked: no sky, ground or background of your own.",
     "Never hide part of a shape under one painted in a background colour: the patch shows as soon as something else is behind it. Use Cut.",
     "Coordinates are canvas units; stay inside the canvas edges given with the request, and draw backgrounds, skies, sea and ground with Backdrop. Angles are degrees clockwise from 12 o'clock, as in rotate(). Repeat around a centre with Radial, in a line with Repeat, along a drawn line with Along; place at an angle with @PolarX/@PolarY.",
     'Name handles and controls in plain words that say which part they are for ("Petal tip", "Tooth depth", "Core colour").',
-    'Start values at what the request implies. Then end the Tool with assumed: up to 3 choices you made that the request left open, biggest first: the ones that would make you draw something else. First, how you took the request, whenever it could fairly have meant something of another form: which kind of thing it is, or what it is made of on the page. Asked for "the hours", you chose numerals over bars; for "a boat", a sailing boat over a rowing boat; for "a chair", one seen from the side. List each as Assumed("Numerals", ["Bars", "Dots"]) with the other ways you can draw it. Then a count or an arrangement, as Assumed("12 teeth", $teeth) with the one $variable that holds it; any number in the words is that $variable\'s value. A colour, a font, a corner or a thickness only when nothing bigger was left open. Never list what they asked for, in so many words or not (a triangle has 3 sides), or have set themselves, and leave assumed out when nothing was left open.',
+    'Start values at what the request implies. Then end the Tool with assumed: up to 2 choices you made that the request left open, each as a row of options. The person reads them to see what you decided, and presses another to try it or to come back, so each row is one question with 2 or 3 real answers. First, how you took the request, whenever it could fairly have meant something of another form: which kind of thing it is, or what it is made of on the page. Asked for "the hours", you chose numerals over bars; for "a boat", a sailing boat over a rowing boat; for "a chair", one seen from the side. Nearly every part has 2 others worth offering, the ones a person would name first: a dial round, square or hexagonal; a leaf pointed, round or lobed; a boat a sailing, rowing or motor boat, each as its own hull; a chair from the front, the side or as a stool. Build them into the same Tool, ready to switch to without asking you again; this is worth the extra lines. Declare $form = "Numerals", draw each way inside its own Show($form == "Bars", [...]), put every one of them in shapes, gate the knobs only some ways need with a Show of the same condition, let every way read the same size and colour $variables, and list Forms($form, ["Numerals", "Bars", "Dots"]) with exactly the words the Shows test for. Each way must be plainly different at a glance, complete, on the canvas, as well drawn as the first, and a form of this same part: never the part with another part added, such as a plain face against one with hour marks, and never the same outline a little wider. One such row in a Tool, and no SegmentedControl for it as well. Then the one size, count, arrangement or colour someone would most likely have wanted otherwise, as Assumed($teeth, [{value: 12, label: "12 teeth"}, {value: 8, label: "8 teeth"}, {value: 24, label: "24 teeth"}]): values for one $variable, the one it starts at first, each within its knob\'s limits, on the canvas and plainly different from the others. The labels of a row answer the same question and can be told apart at a glance: for a sky, "Whole canvas", "Top half" and "Top third", or "Day blue", "Dusk orange" and "Night navy"; never one that only describes what you did, and any number in a label is its value. A colour, a font, a corner or a thickness only when nothing bigger was left open. Never list what they asked for, in so many words or not (a triangle has 3 sides), and leave assumed out when nothing was left open.',
   ],
   examples: [
     `root = Reply(leafTool, ideas)
-leafTool = Tool("Leaf", "Both halves mirror each other.", [leaf], [long, wide, widest], [leafTint], "Add leaf", [Assumed("Smooth pointed leaf", ["Round leaf", "Lobed oak leaf"])])
+leafTool = Tool("Leaf", "Both halves mirror each other.", [pointed, round, lobed], [long, wide, widest, roundWide], [leafTint], "Add leaf", [Forms($leafForm, ["Pointed leaf", "Round leaf", "Lobed oak leaf"])])
+$leafForm = "Pointed leaf"
 $leafLength = 580
 $leafWidth = 270
 $leafWidest = 250
 $leafColor = "#3f8f4a"
-leaf = Mirror("vertical", 500, [Shape([[500, 790], [500 - $leafWidth / 2, 790 - $leafWidest], [500, 790 - $leafLength]], true, true, $leafColor)])
+pointed = Show($leafForm == "Pointed leaf", [Mirror("vertical", 500, [Shape([[500, 790], [500 - $leafWidth / 2, 790 - $leafWidest], [500, 790 - $leafLength]], true, true, $leafColor)])])
+round = Show($leafForm == "Round leaf", [Ellipse(500, 790 - $leafLength / 2, $leafWidth / 2, $leafLength / 2, $leafColor)])
+lobed = Show($leafForm == "Lobed oak leaf", [Mirror("vertical", 500, [Shape([[500, 790], [500 - $leafWidth * 0.3, 790 - $leafLength * 0.15], [500 - $leafWidth * 0.16, 790 - $leafLength * 0.28], [500 - $leafWidth / 2, 790 - $leafLength / 2], [500 - $leafWidth * 0.2, 790 - $leafLength * 0.62], [500 - $leafWidth * 0.32, 790 - $leafLength * 0.82], [500, 790 - $leafLength]], true, true, $leafColor)])])
 long = LengthHandle($leafLength, 500, 790, 0, "Leaf length", 200, 700)
-wide = WidthHandle($leafWidth, 500, 790 - $leafWidest, 90, "Leaf width", 40, 700)
-widest = LengthHandle($leafWidest, 500, 790, 0, "Widest point", 60, $leafLength - 60)
+wide = Show($leafForm == "Pointed leaf", [WidthHandle($leafWidth, 500, 790 - $leafWidest, 90, "Leaf width", 40, 700)])
+widest = Show($leafForm == "Pointed leaf", [LengthHandle($leafWidest, 500, 790, 0, "Widest point", 60, $leafLength - 60)])
+roundWide = Show($leafForm != "Pointed leaf", [WidthHandle($leafWidth, 500, 790 - $leafLength / 2, 90, "Leaf width", 40, 700)])
 leafTint = Swatches($leafColor, ["#3f8f4a", "#7bb662", "#c9a227", "#b5462e"], "Leaf colour")
 ideas = ["a midrib down the middle", "a stem under it", "veins on each side"]`,
     `root = Reply(ribTool, ideas, "next")
-ribTool = Tool("Midrib", "Runs up the middle of the leaf.", [rib], [tip, wide], [ribTint], "Add midrib", [Assumed("White midrib", $ribColor)])
+ribTool = Tool("Midrib", "Runs up the middle of the leaf.", [rib], [tip, wide], [ribTint], "Add midrib", [Assumed($ribLength, [{value: 560, label: "Full length"}, {value: 380, label: "Stops short"}])])
 $ribLength = 560
 $ribWidth = 6
 $ribColor = "#ffffff"

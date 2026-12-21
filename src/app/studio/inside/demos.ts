@@ -23,12 +23,12 @@ knobReach = LengthHandle($reach, 500, 440, 0, "Reach", 150, 380)`;
 export const STUDIO_DEMOS: Record<string, string> = {
   Tool: tool(
     "Flower",
-    "Drag along the ring for more petals, and the diamond for how far they reach.",
+    "Drag along the ring for more petals, and pull a tip for how far they reach.",
     FLOWER,
   ),
   Compare: `root = Reply(cmp)
 cmp = Compare("Pick a flower", "Each one opens as the same tool, so it stays editable.", tool, [a, b])
-${tool("Flower", "Drag along the ring for more petals, and the diamond for how far they reach.", FLOWER).split("\n").slice(1).join("\n")}
+${tool("Flower", "Drag along the ring for more petals, and pull a tip for how far they reach.", FLOWER).split("\n").slice(1).join("\n")}
 a = Option("Daisy", {petals: 14, reach: 340})
 b = Option("Clover", {petals: 4, reach: 260})`,
   Canvas: "root = Reply(size)\nsize = Canvas(1500, 1000)",
@@ -151,13 +151,18 @@ export const STUDIO_NOTES: Record<string, string> = {
   Reply:
     "Every reply is a Reply holding one thing: a Tool, a Compare, a Canvas, a Draw, an Edit, a Command or an Ask. It also says whether it adds a step or changes one, and which.",
   Option: "Each choice in the Compare above is one Option.",
-  Assumed: "Each thing Jig decided for you, shown under the tool's name until you change it.",
-  Edit: "Changes steps that are already in the drawing, in one undo step. It holds any of the six actions below.",
+  Forms:
+    "The forms a part could take, like a round, square or hexagonal dial. All of them are in the tool, so switching doesn't ask the model.",
+  Assumed:
+    "Something Jig decided for you, as a row of options above the canvas. Picking one sets a value, so it doesn't ask the model.",
+  Edit: "Changes steps that are already in the drawing, in one undo step. It holds any of the eight actions below.",
   Values: "Gives steps new values, only for values their tools have.",
   Recolour: "Swaps one colour for another, wherever the steps use it.",
   Move: "Moves, resizes and turns steps together.",
   Copy: "Duplicates steps.",
   Order: "Puts steps in front of or behind others.",
+  Hide: "Hides steps, or shows them again.",
+  GroupSteps: "Keeps steps together as one group, or takes them out of it.",
   Delete: "Deletes steps.",
   Command: "Presses one of Jig's own buttons: undo, redo, open a step, add, discard or export.",
   Ask: "Asks one short question when a request could go either way, or when Jig can't do it.",

@@ -75,7 +75,7 @@ export const DRAW_TOOLS: {
 ];
 
 /** What the studio can ask of a drawing in progress. */
-export type DrawControl = { undo: () => void; finish: () => boolean };
+export type DrawControl = { undo: () => void; finish: () => boolean; started: () => boolean };
 type Props = {
   control: Ref<DrawControl>;
   kind: DrawKind;
@@ -140,6 +140,7 @@ export function DrawLayer({
   };
 
   useImperativeHandle(control, () => ({
+    started: () => pen && points.length > 0,
     undo: () => {
       if (pen && points.length) setPoints(points.slice(0, -1));
       else onCancel();
@@ -470,16 +471,17 @@ export function Frame({
       {corners.map(([x, y], i) => (
         <g key={i} transform={`translate(${x} ${y}) rotate(${place.rotate}) scale(${unit})`}>
           <rect
-            x={-8}
-            y={-8}
-            width={16}
-            height={16}
+            x={-7}
+            y={-7}
+            width={14}
+            height={14}
             rx={2}
             fill="#fff"
             stroke={KNOB}
-            strokeWidth={3}
+            strokeWidth={2.5}
           />
           <circle
+            className="st-grab"
             r={26}
             fill="transparent"
             style={{ cursor: i % 2 ? "nesw-resize" : "nwse-resize" }}
@@ -494,6 +496,7 @@ export function Frame({
         {/* White like the corners: these change the whole, violet knobs shape it */}
         <circle r={9} fill="#fff" stroke={KNOB} strokeWidth={3} />
         <circle
+          className="st-grab"
           r={26}
           fill="transparent"
           style={{ cursor: "grab" }}

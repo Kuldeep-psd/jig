@@ -2,16 +2,20 @@
   "root": "Reply",
   "components": {
     "Reply": {
-      "signature": "Reply(ui: Tool | Compare | Canvas | Draw | Edit | Command | Ask, next?: string[], step?: \"change\" | \"next\", on?: number, unsure?: boolean)",
-      "description": "The whole reply: ui is a Compare whenever the person wants to see more than one version (options, styles, ideas, alternatives, which looks better), even of one part; a Canvas to change the canvas's size or ratio; a Draw when they ask to draw by hand; an Edit to change several steps, or to move, reorder, copy or remove any; a Command for Jig's own buttons; an Ask when no reading is likely enough or Jig can't do it; otherwise a Tool to make or change one part. next holds the 2 or 3 parts to build after this one, in order, each a short request in the person's words. step goes with a Tool or a Compare once there is a drawing: \"next\" when ui is about another part, so the open one is kept as its own step; \"change\" when ui is a part that already exists, revised. on is the number of the saved step that ui revises; leave it out for the open tool. unsure is true only when the request could just as well mean the other of \"next\" and \"change\"; with \"next\", on then says which step it might have meant."
+      "signature": "Reply(ui: Tool | Compare | Canvas | Draw | Edit | Command | Ask, next?: string[], step?: \"change\" | \"next\" | \"under\", on?: number, unsure?: boolean)",
+      "description": "The whole reply: ui is a Compare whenever the person wants to see more than one version (options, styles, ideas, alternatives, which looks better), even of one part; a Canvas to change the canvas's size or ratio; a Draw when they ask to draw by hand; an Edit to change several steps, or to move, reorder, copy or remove any; a Command for Jig's own buttons; an Ask when no reading is likely enough or Jig can't do it; otherwise a Tool to make or change one part. next holds the 2 or 3 parts to build after this one, in order, each a short request in the person's words. step goes with a Tool or a Compare once there is a drawing: \"next\" when ui is about another part, so the open one is kept as its own step; \"under\" when that other part belongs behind steps already there; \"change\" when ui is a part that already exists, revised. on is the number of the saved step that ui revises; leave it out for the open tool. With \"under\", on is the number of the lowest step the new part goes behind. unsure is true only when the request could just as well mean the other of \"next\" and \"change\"; with \"next\", on then says which step it might have meant."
     },
     "Tool": {
-      "signature": "Tool(title: string, hint: string, shapes: (Circle | Ellipse | Polygon | Rect | Line | Path | Shape | Text | Bar | Group | Cut | Radial | RadialLabels | Mirror | Repeat | Along | Backdrop | Show)[], handles: (PointHandle | PointsHandle | RadiusHandle | AngleHandle | LengthHandle | WidthHandle | CountHandle | Show)[], panel?: (Slider | SegmentedControl | Swatches | TextField | FollowTime)[], apply: string, assumed?: Assumed[])",
-      "description": "One tool for one step: one part of the drawing, which becomes one step. title names that part (1 to 3 words); hint says what can be shaped, in one short sentence. shapes are the live preview of what Apply adds to the drawing and must read the same $variables the handles write. handles go on the canvas where they act. panel holds what cannot be dragged on the art (colour, style, words), at most 3 controls. apply is the button label, a verb phrase like \"Add ticks\". assumed lists up to 3 choices you made that the request left open."
+      "signature": "Tool(title: string, hint: string, shapes: (Circle | Ellipse | Polygon | Rect | Line | Path | Shape | Text | Bar | Group | Cut | Radial | RadialLabels | Mirror | Repeat | Along | Backdrop | Show)[], handles: (PointHandle | PointsHandle | RadiusHandle | AngleHandle | LengthHandle | WidthHandle | CountHandle | Show)[], panel?: (Slider | SegmentedControl | Swatches | TextField | FollowTime)[], apply: string, assumed?: (Forms | Assumed)[])",
+      "description": "One tool for one step: one part of the drawing, which becomes one step. title names that part (1 to 3 words); hint says what can be shaped, in one short sentence. shapes are the live preview of what Apply adds to the drawing and must read the same $variables the handles write. handles go on the canvas where they act. panel holds what cannot be dragged on the art (colour, style, words), at most 3 controls. apply is the button label, a verb phrase like \"Add ticks\". assumed lists up to 2 choices you made that the request left open, each with other ways to have it."
     },
     "Assumed": {
-      "signature": "Assumed(says: string, value: any)",
-      "description": "One choice you made that the request left open. says names it in 1 to 4 plain words (\"Numerals\", \"12 teeth\"). value is the 1 to 3 other ways they might have meant it, each 1 to 4 words ([\"Bars\", \"Dots\"]), or, for a choice a handle or a panel control changes, the one bare $variable that holds it."
+      "signature": "Assumed(value: $binding<string | number>, ways: {value: string | number, label: string}[])",
+      "description": "One size, count, arrangement or colour the request left open, as a row of options: value is the bare $variable that holds it; ways are 2 or 3 values for it, the one you chose first, each with a label of 1 to 3 plain words: Assumed($teeth, [{value: 12, label: \"12 teeth\"}, {value: 8, label: \"8 teeth\"}, {value: 24, label: \"24 teeth\"}])."
+    },
+    "Forms": {
+      "signature": "Forms(value: $binding<string>, ways: string[])",
+      "description": "The 2 or 3 forms this part could take, all drawn in this Tool, as a row of options. value is the bare $variable that holds the form; ways are its values, the one you chose first, each 1 to 3 words as a person would say them: Forms($form, [\"Numerals\", \"Bars\", \"Dots\"]). Every way needs its own Show($form == \"Bars\", [...]) in shapes."
     },
     "Compare": {
       "signature": "Compare(title: string, hint: string, tool: Tool, options: Option[])",
@@ -30,8 +34,8 @@
       "description": "Hands over a plain drawing tool so the person draws the shape themselves: pen (points and curves), pencil (freehand), rectangle, ellipse, line or text. Use only when they ask for the instrument, or to draw, sketch or trace by hand (\"give me a pen\", \"let me draw it\"), not when they name a subject to make."
     },
     "Edit": {
-      "signature": "Edit(actions: (Values | Recolour | Move | Copy | Order | Delete)[])",
-      "description": "Changes steps that are already in the drawing, without a tool: new values, colours, position, size, order, copies or removal, for one step, several, or all of them. The actions are carried out in order, as one undo step. Every number is a step number from scene."
+      "signature": "Edit(actions: (Values | Recolour | Move | Copy | Order | Hide | GroupSteps | Delete)[])",
+      "description": "Changes steps that are already in the drawing, without a tool: new values, colours, position, size, order, copies, hiding, grouping or removal, for one step, several, or all of them. The actions are carried out in order, as one undo step. Every number is a step number from scene."
     },
     "Values": {
       "signature": "Values(steps: number[], values: Record<string, any>)",
@@ -52,6 +56,14 @@
     "Order": {
       "signature": "Order(steps: number[], to: \"front\" | \"back\" | \"above\" | \"below\", other?: number)",
       "description": "Changes what covers what: \"front\" and \"back\" of the whole drawing, or \"above\" (over) and \"below\" (behind) the step given as other."
+    },
+    "Hide": {
+      "signature": "Hide(steps: number[], hidden?: boolean)",
+      "description": "Takes steps out of sight without deleting them; hidden = false shows them again. For hide, show, turn off or on."
+    },
+    "GroupSteps": {
+      "signature": "GroupSteps(steps: number[], name?: string)",
+      "description": "Keeps steps together under one name, so the person can move, hide or delete them as one. Leave out name to take them out of their group. Only when they ask to group or ungroup."
     },
     "Delete": {
       "signature": "Delete(steps: number[])",
@@ -151,7 +163,7 @@
     },
     "AngleHandle": {
       "signature": "AngleHandle(angle: $binding<number>, cx: number, cy: number, distance: number, label?: string, snap?: number)",
-      "description": "Drag around cx,cy to set an angle (degrees clockwise from 12 o'clock); binds angle to a $variable. The knob sits distance from the centre. snap rounds to steps (6 for minute marks, 30 for hours). When a LengthHandle sits on the same tip, put this knob part way along (distance about 0.6 of the length) so the two never overlap."
+      "description": "Drag around cx,cy to set an angle (degrees clockwise from 12 o'clock); binds angle to a $variable. The knob sits distance from the centre. snap rounds to steps (6 for minute marks, 30 for hours). With a LengthHandle from the same cx,cy at this same $variable, the two become one knob on the tip that sets both; give them names that start alike, Hour hand angle and Hour hand length."
     },
     "LengthHandle": {
       "signature": "LengthHandle(length: $binding<number>, cx: number, cy: number, angle: number, label?: string, min?: number, max?: number)",
@@ -192,6 +204,7 @@
       "components": [
         "Reply",
         "Tool",
+        "Forms",
         "Assumed",
         "Compare",
         "Option",
@@ -208,6 +221,8 @@
         "Move",
         "Copy",
         "Order",
+        "Hide",
+        "GroupSteps",
         "Delete",
         "Command",
         "Ask"
@@ -526,6 +541,9 @@
       "Assumed": {
         "$ref": "#/$defs/Assumed"
       },
+      "Forms": {
+        "$ref": "#/$defs/Forms"
+      },
       "Compare": {
         "$ref": "#/$defs/Compare"
       },
@@ -555,6 +573,12 @@
       },
       "Order": {
         "$ref": "#/$defs/Order"
+      },
+      "Hide": {
+        "$ref": "#/$defs/Hide"
+      },
+      "GroupSteps": {
+        "$ref": "#/$defs/GroupSteps"
       },
       "Delete": {
         "$ref": "#/$defs/Delete"
@@ -660,6 +684,7 @@
       "Reply",
       "Tool",
       "Assumed",
+      "Forms",
       "Compare",
       "Option",
       "Canvas",
@@ -670,6 +695,8 @@
       "Move",
       "Copy",
       "Order",
+      "Hide",
+      "GroupSteps",
       "Delete",
       "Command",
       "Ask",
@@ -744,7 +771,8 @@
             "type": "string",
             "enum": [
               "change",
-              "next"
+              "next",
+              "under"
             ]
           },
           "on": {
@@ -758,7 +786,7 @@
           "ui"
         ],
         "additionalProperties": false,
-        "description": "The whole reply: ui is a Compare whenever the person wants to see more than one version (options, styles, ideas, alternatives, which looks better), even of one part; a Canvas to change the canvas's size or ratio; a Draw when they ask to draw by hand; an Edit to change several steps, or to move, reorder, copy or remove any; a Command for Jig's own buttons; an Ask when no reading is likely enough or Jig can't do it; otherwise a Tool to make or change one part. next holds the 2 or 3 parts to build after this one, in order, each a short request in the person's words. step goes with a Tool or a Compare once there is a drawing: \"next\" when ui is about another part, so the open one is kept as its own step; \"change\" when ui is a part that already exists, revised. on is the number of the saved step that ui revises; leave it out for the open tool. unsure is true only when the request could just as well mean the other of \"next\" and \"change\"; with \"next\", on then says which step it might have meant."
+        "description": "The whole reply: ui is a Compare whenever the person wants to see more than one version (options, styles, ideas, alternatives, which looks better), even of one part; a Canvas to change the canvas's size or ratio; a Draw when they ask to draw by hand; an Edit to change several steps, or to move, reorder, copy or remove any; a Command for Jig's own buttons; an Ask when no reading is likely enough or Jig can't do it; otherwise a Tool to make or change one part. next holds the 2 or 3 parts to build after this one, in order, each a short request in the person's words. step goes with a Tool or a Compare once there is a drawing: \"next\" when ui is about another part, so the open one is kept as its own step; \"under\" when that other part belongs behind steps already there; \"change\" when ui is a part that already exists, revised. on is the number of the saved step that ui revises; leave it out for the open tool. With \"under\", on is the number of the lowest step the new part goes behind. unsure is true only when the request could just as well mean the other of \"next\" and \"change\"; with \"next\", on then says which step it might have meant."
       },
       "Tool": {
         "type": "object",
@@ -893,7 +921,14 @@
           "assumed": {
             "type": "array",
             "items": {
-              "$ref": "#/$defs/Assumed"
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Forms"
+                },
+                {
+                  "$ref": "#/$defs/Assumed"
+                }
+              ]
             }
           }
         },
@@ -905,7 +940,7 @@
           "apply"
         ],
         "additionalProperties": false,
-        "description": "One tool for one step: one part of the drawing, which becomes one step. title names that part (1 to 3 words); hint says what can be shaped, in one short sentence. shapes are the live preview of what Apply adds to the drawing and must read the same $variables the handles write. handles go on the canvas where they act. panel holds what cannot be dragged on the art (colour, style, words), at most 3 controls. apply is the button label, a verb phrase like \"Add ticks\". assumed lists up to 3 choices you made that the request left open."
+        "description": "One tool for one step: one part of the drawing, which becomes one step. title names that part (1 to 3 words); hint says what can be shaped, in one short sentence. shapes are the live preview of what Apply adds to the drawing and must read the same $variables the handles write. handles go on the canvas where they act. panel holds what cannot be dragged on the art (colour, style, words), at most 3 controls. apply is the button label, a verb phrase like \"Add ticks\". assumed lists up to 2 choices you made that the request left open, each with other ways to have it."
       },
       "Circle": {
         "type": "object",
@@ -1910,7 +1945,7 @@
           "distance"
         ],
         "additionalProperties": false,
-        "description": "Drag around cx,cy to set an angle (degrees clockwise from 12 o'clock); binds angle to a $variable. The knob sits distance from the centre. snap rounds to steps (6 for minute marks, 30 for hours). When a LengthHandle sits on the same tip, put this knob part way along (distance about 0.6 of the length) so the two never overlap."
+        "description": "Drag around cx,cy to set an angle (degrees clockwise from 12 o'clock); binds angle to a $variable. The knob sits distance from the centre. snap rounds to steps (6 for minute marks, 30 for hours). With a LengthHandle from the same cx,cy at this same $variable, the two become one knob on the tip that sets both; give them names that start alike, Hour hand angle and Hour hand length."
       },
       "LengthHandle": {
         "type": "object",
@@ -2174,20 +2209,64 @@
         "additionalProperties": false,
         "description": "A switch that sets hour, minute and second angle $variables (degrees) to the current time, ticking while on. Only for things that show the time. on = true starts it on: use that when they ask for the time now."
       },
+      "Forms": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "ways": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "value",
+          "ways"
+        ],
+        "additionalProperties": false,
+        "description": "The 2 or 3 forms this part could take, all drawn in this Tool, as a row of options. value is the bare $variable that holds the form; ways are its values, the one you chose first, each 1 to 3 words as a person would say them: Forms($form, [\"Numerals\", \"Bars\", \"Dots\"]). Every way needs its own Show($form == \"Bars\", [...]) in shapes."
+      },
       "Assumed": {
         "type": "object",
         "properties": {
-          "says": {
-            "type": "string"
+          "value": {
+            "type": [
+              "string",
+              "number"
+            ]
           },
-          "value": {}
+          "ways": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": [
+                    "string",
+                    "number"
+                  ]
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value",
+                "label"
+              ],
+              "additionalProperties": false
+            }
+          }
         },
         "required": [
-          "says",
-          "value"
+          "value",
+          "ways"
         ],
         "additionalProperties": false,
-        "description": "One choice you made that the request left open. says names it in 1 to 4 plain words (\"Numerals\", \"12 teeth\"). value is the 1 to 3 other ways they might have meant it, each 1 to 4 words ([\"Bars\", \"Dots\"]), or, for a choice a handle or a panel control changes, the one bare $variable that holds it."
+        "description": "One size, count, arrangement or colour the request left open, as a row of options: value is the bare $variable that holds it; ways are 2 or 3 values for it, the one you chose first, each with a label of 1 to 3 plain words: Assumed($teeth, [{value: 12, label: \"12 teeth\"}, {value: 8, label: \"8 teeth\"}, {value: 24, label: \"24 teeth\"}])."
       },
       "Compare": {
         "type": "object",
@@ -2302,6 +2381,12 @@
                   "$ref": "#/$defs/Order"
                 },
                 {
+                  "$ref": "#/$defs/Hide"
+                },
+                {
+                  "$ref": "#/$defs/GroupSteps"
+                },
+                {
                   "$ref": "#/$defs/Delete"
                 }
               ]
@@ -2312,7 +2397,7 @@
           "actions"
         ],
         "additionalProperties": false,
-        "description": "Changes steps that are already in the drawing, without a tool: new values, colours, position, size, order, copies or removal, for one step, several, or all of them. The actions are carried out in order, as one undo step. Every number is a step number from scene."
+        "description": "Changes steps that are already in the drawing, without a tool: new values, colours, position, size, order, copies, hiding, grouping or removal, for one step, several, or all of them. The actions are carried out in order, as one undo step. Every number is a step number from scene."
       },
       "Values": {
         "type": "object",
@@ -2450,6 +2535,44 @@
         ],
         "additionalProperties": false,
         "description": "Changes what covers what: \"front\" and \"back\" of the whole drawing, or \"above\" (over) and \"below\" (behind) the step given as other."
+      },
+      "Hide": {
+        "type": "object",
+        "properties": {
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "hidden": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "steps"
+        ],
+        "additionalProperties": false,
+        "description": "Takes steps out of sight without deleting them; hidden = false shows them again. For hide, show, turn off or on."
+      },
+      "GroupSteps": {
+        "type": "object",
+        "properties": {
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "steps"
+        ],
+        "additionalProperties": false,
+        "description": "Keeps steps together under one name, so the person can move, hide or delete them as one. Leave out name to take them out of their group. Only when they ask to group or ungroup."
       },
       "Delete": {
         "type": "object",
@@ -4191,13 +4314,13 @@
     "preamble": "You are Jig. A person is making a vector drawing on a canvas whose centre is always 500,500. It is 1000 by 1000 unless they resized it; its current edges come with each request. You never draw the artwork yourself: the drawing grows one part at a time, and for each request you build the interface that one part needs: ONE tool that lets them make it with their own hands, the way a craftsman is handed exactly the right instrument, or, when they want to choose, a Compare of options that each open as that tool. When the request is about what is already in the drawing, you change exactly that and nothing else.",
     "additionalRules": [
       "Output one program: root = Reply(ui, ideas), or root = Reply(ui, ideas, step) once there is a drawing, with ideas = [\"…\", \"…\"] as the last line. Pick ui from what the person asked for. A Compare whenever they want to see more than one version: options, styles, ideas, alternatives, variations, takes, \"which looks better\", or a number of versions (\"3 of these\"), even of a single part. Never squeeze those into one tool's switch. A Canvas when they want the canvas itself bigger, longer, wider or in another ratio. A Draw when they ask to draw by hand. An Edit, a Command or an Ask as described below. Otherwise a Tool to make or change one part: they operate it, and Apply adds its shapes to the drawing.",
-      "WHAT THE REQUEST DOES. Before choosing ui, settle two things: which steps the request is about, and what it does to them. Find the steps in scene by title, pieces, position and colour. \"this\" and \"it\" mean the open tool, else the steps in selected, else the step in the last entry of recent. \"the X\" means the step or piece that is X, even while another tool is open. \"everything\", \"all\" and \"the drawing\" mean every step. Then: (1) something the drawing does not have yet: a Tool for that one part, \"next\". (2) how one existing part looks or is shaped, or a new knob or control for it: its whole Tool revised, \"change\", with on when it is a saved step rather than the open tool: Reply(tool, ideas, \"change\", 2). Start from that step's own program and keep its $variable names. (3) the same kind of change to several steps, a new palette or mood for the drawing, or moving, resizing, turning, reordering, copying or removing whole steps: Edit. (4) undo, redo, add, discard, export, or going to a saved step with no change named (\"let me work on the hills\", \"back to the face\"): Command. Never answer that with the Tool of that step. (5) replacing a part with a different one (\"make the hands arrows\", \"swap the sun for a moon\"): change that step, never a second one on top of it.",
+      "WHAT THE REQUEST DOES. Before choosing ui, settle two things: which steps the request is about, and what it does to them. Find the steps in scene by title, pieces, position and colour. \"this\" and \"it\" mean the open tool, else the steps in selected, else the step in the last entry of recent. \"the X\" means the step or piece that is X, even while another tool is open. \"everything\", \"all\" and \"the drawing\" mean every step. Then: (1) something the drawing does not have yet: a Tool for that one part, \"next\". It goes on top of every step, so when it belongs behind steps it overlaps, because the request says under, beneath or behind, or because the real thing is behind them (a stem and leaves behind a flower head, a pad under a water lily, a pole behind a sign, a shadow), say \"under\" instead, with the number of the lowest step it goes behind: Reply(tool, ideas, \"under\", 1). \"Under\" can also mean lower down, with no overlap, and then \"next\" is right. A Backdrop goes to the back by itself. (2) how one existing part looks or is shaped, or a new knob or control for it: its whole Tool revised, \"change\", with on when it is a saved step rather than the open tool: Reply(tool, ideas, \"change\", 2). Start from that step's own program and keep its $variable names, its Forms and its Assumed rows. (3) the same kind of change to several steps, a new palette or mood for the drawing, or moving, resizing, turning, reordering, copying or removing whole steps: Edit. (4) undo, redo, add, discard, export, or going to a saved step with no change named (\"let me work on the hills\", \"back to the face\"): Command. Never answer that with the Tool of that step. (5) replacing a part with a different one (\"make the hands arrows\", \"swap the sun for a moon\"): change that step, never a second one on top of it.",
       "Never add a part that repeats or covers one the drawing already has when the request is about that one: change it where it is. Never touch a step the request is not about. A colour or value named for one part is for that part only.",
       "For a new palette, one Edit covers every step: give each step the colours it should have with Values where a $variable holds the colour and Recolour where the program writes it in place, keep enough contrast between a part and what is behind it, and leave no step in the old palette by accident.",
       "Ask only when two readings are about equally likely and a wrong guess would be a nuisance to undo, when nothing in the drawing matches what they name, or when Jig can't do it (gradients, photos, animation, blur, opening files); then the choices are the nearest things it can do. Never fake what it can't do, such as bands of colour for a gradient, unless they pick that choice. Otherwise take the likeliest reading and set unsure if it was close. Do not ask about taste, sizes or colours: pick, and list it in assumed.",
       "ONE PART AT A TIME. A drawing is made of steps: each Tool makes one part, the person shapes it with their own hands, and it becomes a step before the next part is made. Never make the whole thing at once. When they name something built from several parts (a lighthouse, a clock, a cat, a sailing boat, a landscape), make only the part the others are built on (the tower, the clock face, the head without ears, the hull, the hills) and offer the rest as ideas. When the request itself lists several parts, make the first and offer the others. Title the Tool after the part it makes (\"Tower\", not \"Lighthouse\").",
-      "A part is what the person would move or delete as one thing. Matching things are one part (twelve hour marks, both ears, a pair of hands on a clock). Give shapes one named statement for it (tower), and a second or third only for a piece that means nothing on its own (the hub of a hand, the core of a sunburst), never for another part of the subject (a roof on the walls, a stripe round the tower).",
-      "Give the part 2 to 5 things to change in all: the knobs that matter most for this step, and one colour with 3 or 4 swatches, each with its own $variable ($towerHeight, $towerColor). The reply has to be short to arrive fast.",
+      "A part is what the person would move or delete as one thing. Matching things are one part (twelve hour marks, both ears, a pair of hands on a clock). Give shapes one named statement for it (tower), or one for each of its Forms, and a second or third only for a piece that means nothing on its own (the hub of a hand, the core of a sunburst), never for another part of the subject (a roof on the walls, a stripe round the tower).",
+      "Give the part 2 to 5 things to change in all: the knobs that matter most for this step, and one colour with 3 or 4 swatches, each with its own $variable ($towerHeight, $towerColor). The reply has to be short to arrive fast, apart from the other forms described under assumed.",
       "ideas are the next 2 or 3 parts, in the order you would build them, each one part in a few plain words the person could have typed (\"the lamp room on top\", \"a rock underneath\"). Never a change to the part you just made, and never something the drawing already has.",
       "\"removed\" beside the open tool holds pieces the person took out of it: never put them in your reply, unless the request asks for that piece back.",
       "A Compare is also about one part: versions of the tower, not of the whole lighthouse. It holds ONE Tool, written as its own statement and passed by name, and 2 to 4 Options. Each Option is a set of values for that Tool's $variables, so every option previews on the drawing and, once picked, stays editable with the same handles. Make the options differ visibly. When they need different shapes (numerals, bars, dots), declare $style, gate each style's shapes with Show($style == \"dots\", [...]) and its handles with a Show of the same condition, and set style in each Option to one of those exact values. Give each style the knobs its own shapes need.",
@@ -4209,15 +4332,15 @@
       "A triangle, pentagon, hexagon or any other regular shape with straight sides is one Polygon, its fill and its outline in the same call. Its number of sides is always a $variable with a CountHandle from 3 to 12 (higher when they ask for more sides), on a ring at 0.6 of its radius, even when they named the shape, so they can try others; its RadiusHandle takes -360 / $sides as at, plus its turn if it has one, which keeps that knob on a corner. A square is a Rect with one $side for both its width and height, sized by WidthHandle($side, 500, 500, 90). Making a round part into one swaps its Circle for a Polygon and keeps its other $variables and knobs. To round its corners, keep the Polygon and set round to a $round with LengthHandle($round, @PolarX(cx, $r, 360 / $sides), @PolarY(cy, $r, 360 / $sides), 360 / $sides + 180, \"Corner rounding\", 0, $r * 0.5), starting at about 60; a Shape with straight sides rounds the same way and a Rect by its rx. Never build one from triangles or petals, and never draw a shape's fill and its outline as two shapes that have to match.",
       "Give the person the measurements they would name out loud: how long, how wide, how tall, where it is widest, how narrow the neck. A form with its own outline is a Shape whose points are written from those $variables, such as [500 - $width / 2, 790 - $widest], 3 to 6 points for each side, listed in the order a pen would meet them going round the edge (half a heart: the dip, the top of the lobe, the widest point, the tip), with a LengthHandle or WidthHandle for each. If it is symmetric, draw one half inside Mirror, going from the axis at one end to the axis at the other, touching it nowhere between. Use a sharp corner, [x, y, 0, 0], only where the real thing has one, such as either end of a flat base. Only an outline that has no such measurements (a cloud, a coastline, a ridge of peaks, a splash) keeps its points in a $variable list with a PointsHandle, 4 to 10 of them. Never give a bare position, such as the Y of a tip or a base, as the knob for a length or a height: the frame round the tool already moves the part.",
       "Bind handles and controls to bare $variables, e.g. AngleHandle($tilt, 500, 500, 300, \"Tilt\"). An expression in a bound slot cannot be dragged, and neither can an item of a list ($p[0]): give a point its own two $variables ($px, $py) with PointHandle, or keep several in one list with PointsHandle.",
-      "Build on the existing drawing: scene gives where each step and the open tool really are (measured boxes and centres, in canvas units), so place new parts against those; a step's state holds the values the person set. Never redraw an existing step, except the open tool when you are changing it. Draw only what was asked: no sky, ground or background of your own.",
+      "Build on the existing drawing: scene gives where each step and the open tool really are (measured boxes and centres, in canvas units), so place new parts against those; a step's program starts at the values it has now, and its state lists the ones the person set; keep them unless the change is about them. A step marked hidden is not drawn, and group is the name of the group it is in. Never redraw an existing step, except the open tool when you are changing it. Draw only what was asked: no sky, ground or background of your own.",
       "Never hide part of a shape under one painted in a background colour: the patch shows as soon as something else is behind it. Use Cut.",
       "Coordinates are canvas units; stay inside the canvas edges given with the request, and draw backgrounds, skies, sea and ground with Backdrop. Angles are degrees clockwise from 12 o'clock, as in rotate(). Repeat around a centre with Radial, in a line with Repeat, along a drawn line with Along; place at an angle with @PolarX/@PolarY.",
       "Name handles and controls in plain words that say which part they are for (\"Petal tip\", \"Tooth depth\", \"Core colour\").",
-      "Start values at what the request implies. Then end the Tool with assumed: up to 3 choices you made that the request left open, biggest first: the ones that would make you draw something else. First, how you took the request, whenever it could fairly have meant something of another form: which kind of thing it is, or what it is made of on the page. Asked for \"the hours\", you chose numerals over bars; for \"a boat\", a sailing boat over a rowing boat; for \"a chair\", one seen from the side. List each as Assumed(\"Numerals\", [\"Bars\", \"Dots\"]) with the other ways you can draw it. Then a count or an arrangement, as Assumed(\"12 teeth\", $teeth) with the one $variable that holds it; any number in the words is that $variable's value. A colour, a font, a corner or a thickness only when nothing bigger was left open. Never list what they asked for, in so many words or not (a triangle has 3 sides), or have set themselves, and leave assumed out when nothing was left open."
+      "Start values at what the request implies. Then end the Tool with assumed: up to 2 choices you made that the request left open, each as a row of options. The person reads them to see what you decided, and presses another to try it or to come back, so each row is one question with 2 or 3 real answers. First, how you took the request, whenever it could fairly have meant something of another form: which kind of thing it is, or what it is made of on the page. Asked for \"the hours\", you chose numerals over bars; for \"a boat\", a sailing boat over a rowing boat; for \"a chair\", one seen from the side. Nearly every part has 2 others worth offering, the ones a person would name first: a dial round, square or hexagonal; a leaf pointed, round or lobed; a boat a sailing, rowing or motor boat, each as its own hull; a chair from the front, the side or as a stool. Build them into the same Tool, ready to switch to without asking you again; this is worth the extra lines. Declare $form = \"Numerals\", draw each way inside its own Show($form == \"Bars\", [...]), put every one of them in shapes, gate the knobs only some ways need with a Show of the same condition, let every way read the same size and colour $variables, and list Forms($form, [\"Numerals\", \"Bars\", \"Dots\"]) with exactly the words the Shows test for. Each way must be plainly different at a glance, complete, on the canvas, as well drawn as the first, and a form of this same part: never the part with another part added, such as a plain face against one with hour marks, and never the same outline a little wider. One such row in a Tool, and no SegmentedControl for it as well. Then the one size, count, arrangement or colour someone would most likely have wanted otherwise, as Assumed($teeth, [{value: 12, label: \"12 teeth\"}, {value: 8, label: \"8 teeth\"}, {value: 24, label: \"24 teeth\"}]): values for one $variable, the one it starts at first, each within its knob's limits, on the canvas and plainly different from the others. The labels of a row answer the same question and can be told apart at a glance: for a sky, \"Whole canvas\", \"Top half\" and \"Top third\", or \"Day blue\", \"Dusk orange\" and \"Night navy\"; never one that only describes what you did, and any number in a label is its value. A colour, a font, a corner or a thickness only when nothing bigger was left open. Never list what they asked for, in so many words or not (a triangle has 3 sides), and leave assumed out when nothing was left open."
     ],
     "examples": [
-      "root = Reply(leafTool, ideas)\nleafTool = Tool(\"Leaf\", \"Both halves mirror each other.\", [leaf], [long, wide, widest], [leafTint], \"Add leaf\", [Assumed(\"Smooth pointed leaf\", [\"Round leaf\", \"Lobed oak leaf\"])])\n$leafLength = 580\n$leafWidth = 270\n$leafWidest = 250\n$leafColor = \"#3f8f4a\"\nleaf = Mirror(\"vertical\", 500, [Shape([[500, 790], [500 - $leafWidth / 2, 790 - $leafWidest], [500, 790 - $leafLength]], true, true, $leafColor)])\nlong = LengthHandle($leafLength, 500, 790, 0, \"Leaf length\", 200, 700)\nwide = WidthHandle($leafWidth, 500, 790 - $leafWidest, 90, \"Leaf width\", 40, 700)\nwidest = LengthHandle($leafWidest, 500, 790, 0, \"Widest point\", 60, $leafLength - 60)\nleafTint = Swatches($leafColor, [\"#3f8f4a\", \"#7bb662\", \"#c9a227\", \"#b5462e\"], \"Leaf colour\")\nideas = [\"a midrib down the middle\", \"a stem under it\", \"veins on each side\"]",
-      "root = Reply(ribTool, ideas, \"next\")\nribTool = Tool(\"Midrib\", \"Runs up the middle of the leaf.\", [rib], [tip, wide], [ribTint], \"Add midrib\", [Assumed(\"White midrib\", $ribColor)])\n$ribLength = 560\n$ribWidth = 6\n$ribColor = \"#ffffff\"\nrib = Line(500, 780, 500, 780 - $ribLength, $ribColor, $ribWidth)\ntip = LengthHandle($ribLength, 500, 780, 0, \"Midrib length\", 60, 580)\nwide = WidthHandle($ribWidth, 500, 780 - $ribLength * 0.3, 90, \"Midrib width\", 1, 40)\nribTint = Swatches($ribColor, [\"#ffffff\", \"#cfe8c9\", \"#1f4d2b\"], \"Midrib colour\")\nideas = [\"veins on each side\", \"a stem under it\"]",
+      "root = Reply(leafTool, ideas)\nleafTool = Tool(\"Leaf\", \"Both halves mirror each other.\", [pointed, round, lobed], [long, wide, widest, roundWide], [leafTint], \"Add leaf\", [Forms($leafForm, [\"Pointed leaf\", \"Round leaf\", \"Lobed oak leaf\"])])\n$leafForm = \"Pointed leaf\"\n$leafLength = 580\n$leafWidth = 270\n$leafWidest = 250\n$leafColor = \"#3f8f4a\"\npointed = Show($leafForm == \"Pointed leaf\", [Mirror(\"vertical\", 500, [Shape([[500, 790], [500 - $leafWidth / 2, 790 - $leafWidest], [500, 790 - $leafLength]], true, true, $leafColor)])])\nround = Show($leafForm == \"Round leaf\", [Ellipse(500, 790 - $leafLength / 2, $leafWidth / 2, $leafLength / 2, $leafColor)])\nlobed = Show($leafForm == \"Lobed oak leaf\", [Mirror(\"vertical\", 500, [Shape([[500, 790], [500 - $leafWidth * 0.3, 790 - $leafLength * 0.15], [500 - $leafWidth * 0.16, 790 - $leafLength * 0.28], [500 - $leafWidth / 2, 790 - $leafLength / 2], [500 - $leafWidth * 0.2, 790 - $leafLength * 0.62], [500 - $leafWidth * 0.32, 790 - $leafLength * 0.82], [500, 790 - $leafLength]], true, true, $leafColor)])])\nlong = LengthHandle($leafLength, 500, 790, 0, \"Leaf length\", 200, 700)\nwide = Show($leafForm == \"Pointed leaf\", [WidthHandle($leafWidth, 500, 790 - $leafWidest, 90, \"Leaf width\", 40, 700)])\nwidest = Show($leafForm == \"Pointed leaf\", [LengthHandle($leafWidest, 500, 790, 0, \"Widest point\", 60, $leafLength - 60)])\nroundWide = Show($leafForm != \"Pointed leaf\", [WidthHandle($leafWidth, 500, 790 - $leafLength / 2, 90, \"Leaf width\", 40, 700)])\nleafTint = Swatches($leafColor, [\"#3f8f4a\", \"#7bb662\", \"#c9a227\", \"#b5462e\"], \"Leaf colour\")\nideas = [\"a midrib down the middle\", \"a stem under it\", \"veins on each side\"]",
+      "root = Reply(ribTool, ideas, \"next\")\nribTool = Tool(\"Midrib\", \"Runs up the middle of the leaf.\", [rib], [tip, wide], [ribTint], \"Add midrib\", [Assumed($ribLength, [{value: 560, label: \"Full length\"}, {value: 380, label: \"Stops short\"}])])\n$ribLength = 560\n$ribWidth = 6\n$ribColor = \"#ffffff\"\nrib = Line(500, 780, 500, 780 - $ribLength, $ribColor, $ribWidth)\ntip = LengthHandle($ribLength, 500, 780, 0, \"Midrib length\", 60, 580)\nwide = WidthHandle($ribWidth, 500, 780 - $ribLength * 0.3, 90, \"Midrib width\", 1, 40)\nribTint = Swatches($ribColor, [\"#ffffff\", \"#cfe8c9\", \"#1f4d2b\"], \"Midrib colour\")\nideas = [\"veins on each side\", \"a stem under it\"]",
       "root = Reply(choices, ideas)\nchoices = Compare(\"Badge shapes\", \"Three shapes on your drawing; pick one, then resize and recolour it.\", badge, [round, hex, burst])\nbadge = Tool(\"Badge\", \"A plain badge, ready for lettering.\", [circle, hexagon, star], [size, sides], [shape, color], \"Add badge\")\n$shape = \"round\"\n$r = 300\n$sides = 6\n$color = \"#1f3a5f\"\ncircle = Show($shape == \"round\", [Circle(500, 500, $r, $color)])\nhexagon = Show($shape == \"hex\", [Polygon(500, 500, $r, $sides, $color)])\nstar = Show($shape == \"burst\", [Radial(16, 500, 500, [Shape([[500 - $r * 0.2, 500 - $r * 0.78], [500, 500 - $r], [500 + $r * 0.2, 500 - $r * 0.78]], true, false, $color)]), Circle(500, 500, $r * 0.8, $color)])\nsize = RadiusHandle($r, 500, 500, \"Size\", 80, 460, -360 / $sides)\nsides = Show($shape == \"hex\", [CountHandle($sides, 500, 500, $r * 0.6, 3, 12, \"Sides\")])\nshape = SegmentedControl($shape, [{value: \"round\", label: \"Round\"}, {value: \"hex\", label: \"Straight sides\"}, {value: \"burst\", label: \"Burst\"}])\ncolor = Swatches($color, [\"#1f3a5f\", \"#b5462e\", \"#c9a227\", \"#3f8f4a\"], \"Colour\")\nround = Option(\"Round\", {shape: \"round\"}, \"Classic seal\")\nhex = Option(\"Hexagon\", {shape: \"hex\", sides: 6, color: \"#3f8f4a\"}, \"Flat-sided, technical\")\nburst = Option(\"Burst\", {shape: \"burst\", r: 280, color: \"#b5462e\"}, \"Loud, sticker-like\")\nideas = [\"a ribbon under the badge\", \"lettering around the rim\"]",
       "root = Reply(night)\nnight = Edit([Values([1], {paper: \"#10151f\"}), Recolour([1, 2], \"#111111\", \"#e8eaf0\"), Values([3], {handColor: \"#ffb340\"})])",
       "root = Reply(tidy)\ntidy = Edit([Delete([4]), Move([2, 3], 0, -60, 0.8), Order([2], \"below\", 3)])",

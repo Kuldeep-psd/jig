@@ -14,10 +14,12 @@ import { functions } from "./functions";
 import { polar } from "./geometry";
 import {
   argsOf,
+  callEnd,
   isUsable,
   LEDGER,
   statements,
   withoutDeadControls,
+  withEveryForm,
   withSoundAssumptions,
 } from "./program";
 
@@ -57,21 +59,23 @@ export function withKnobsOnTheirPart(program: string): string {
     }),
   ) as number[][];
   let turned = false;
+  const lands = (cx: number, cy: number, length: number, deg: number) => {
+    const axis = deg % 180 ? 0 : 1,
+      at = polar(cx, cy, length, deg)[axis];
+    return points.some((p) => Math.abs(p[axis] - at) < 0.5);
+  };
   const out = lines.map(({ name, text }) => {
-    if (!text.startsWith("LengthHandle(")) return { name, text };
-    const a = argsOf(text),
-      [length, cx, cy, angle] = a.slice(0, 4).map((e) => run(e));
-    if (![length, cx, cy].every(Number.isFinite) || ![0, 90, 180, 270].includes(angle as number))
-      return { name, text };
-    const axis = (angle as number) % 180 ? 0 : 1;
-    const lands = (deg: number) => {
-      const at = polar(cx as number, cy as number, length as number, deg)[axis];
-      return points.some((p) => Math.abs(p[axis] - at) < 0.5);
-    };
-    const other = ((angle as number) + 180) % 360;
-    if (lands(angle as number) || !lands(other)) return { name, text };
-    turned = true;
-    return { name, text: `LengthHandle(${a.with(3, String(other)).join(", ")})` };
+    // On its own, or inside a Show. From the last one back, so the places of the others hold.
+    for (const { index } of [...text.matchAll(/\bLengthHandle\(/g)].reverse()) {
+      const a = argsOf(text, index),
+        [length, cx, cy, angle] = a.slice(0, 4).map((e) => run(e)) as number[];
+      if (![length, cx, cy].every(Number.isFinite) || ![0, 90, 180, 270].includes(angle)) continue;
+      const other = (angle + 180) % 360;
+      if (lands(cx, cy, length, angle) || !lands(cx, cy, length, other)) continue;
+      turned = true;
+      text = `${text.slice(0, index)}LengthHandle(${a.with(3, String(other)).join(", ")}${text.slice(callEnd(text, index))}`;
+    }
+    return { name, text };
   });
   return turned ? out.map((s) => `${s.name} = ${s.text}`).join("\n") : program;
 }
@@ -89,7 +93,7 @@ function knobProblems(program: string, canvas: Edges) {
     .filter(
       (l) =>
         !l.name.startsWith("$") &&
-        !/^(?:Reply|Tool|Assumed|Compare|Option|Slider|SegmentedControl|Swatches|TextField|FollowTime|Canvas|Draw)\(|^(?:Show\(.*\[)?\w*Handle\(/.test(
+        !/^(?:Reply|Tool|Assumed|Forms|Compare|Option|Slider|SegmentedControl|Swatches|TextField|FollowTime|Canvas|Draw)\(|^(?:Show\(.*\[)?\w*Handle\(/.test(
           l.text,
         ),
     )
@@ -217,10 +221,10 @@ export function tidied(
   program: string,
   parse: Parse,
   canvas: Edges = HOME_EDGES,
-  before?: { program: string; state: Record<string, unknown> },
+  before?: { program: string },
   request = "",
 ) {
-  const { program: live, dropped } = withoutDeadControls(program);
+  const { program: live, dropped } = withoutDeadControls(withEveryForm(program));
   const what = dropped.length === 1 ? "a knob" : `${dropped.length} knobs`;
   const fixed = dropped.length ? `Removed ${what} that moved nothing (${dropped.join(", ")}).` : "";
   const sound = withSoundAssumptions(withKnobsOnTheirPart(live), before, request);

@@ -3,7 +3,15 @@
 import { ThemeProvider } from "@openuidev/intelligent-ui-library";
 import { isElementNode } from "@openuidev/lang-core";
 import { Renderer } from "@openuidev/react-lang";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { flushSync } from "react-dom";
 
 import {
@@ -16,7 +24,16 @@ import {
   type Box,
   type Place,
 } from "@/lib/studio/geometry";
-import { Header } from "@/lib/studio/header";
+import {
+  grouped,
+  regrouped,
+  newGroupName,
+  nudged,
+  ownGroups,
+  placed as moveTo,
+  spotFor,
+} from "@/lib/studio/groups";
+import { Header, TopStrip, wheelAcross } from "@/lib/studio/header";
 import {
   library,
   StudioContext,
@@ -33,6 +50,7 @@ import {
   isUsable,
   keepDrawn,
   named,
+  piecesNow,
   piecesOf,
   titleOf,
   withLedger,
@@ -79,20 +97,23 @@ type Active = {
   state: State;
   editing: number | null;
   place?: Place;
+  /** For a new tool that goes under steps already there: their ids, lowest first. */
+  above?: string[];
   /** Brought back by undoing a discard, so redo discards it again. */
   discarded?: boolean;
 };
 /** The part of the state that undo and redo move through. */
 type Doc = { steps: Step[]; canvas: CanvasSize };
-/** An undo step inside the open tool. `follow` is whether it was following the current time. */
-type Snap = Pick<Active, "program" | "state" | "place"> & { follow?: boolean };
+/** An undo step inside the open tool. `follow` is whether it was following the current time.
+ *  With `doc` it is a change to the other steps, made while the tool was open: the drawing to go back to. */
+type Snap = Pick<Active, "program" | "state" | "place" | "above"> & { follow?: boolean; doc?: Doc };
 /** The other way a request could be read: as a new step, or as a change to the step `id`. */
 type Offer = { say: string; act: string; id?: string };
 /** What the person said a request is, when they chose it themselves. */
 type As = "change" | "next";
 /** A request in flight. Refining keeps the open tool on screen until its replacement is whole. */
 type Job = { text: string; refine: boolean };
-type Base = Omit<Active, "key" | "discarded"> & Snap;
+type Base = Omit<Active, "key" | "discarded"> & Omit<Snap, "doc">;
 /** An open tool that was put away, with its own steps and the drawing it was put away from. */
 type Dropped = {
   tool: Base;
@@ -101,7 +122,31 @@ type Dropped = {
   doc: Doc;
   by: "undo" | "discard";
   discarded?: boolean;
+  ideas: Ideas | null;
 };
+
+type Ideas = {
+  key?: number;
+  list: string[];
+  /** The question the ideas answer, when the reply asked one. */
+  question?: string;
+  /** What was offered before the tool these came with, to go back to if it is put away. */
+  before?: Ideas | null;
+};
+/** The drawing, kept by this tab for when the page is reloaded or gone back to. A new tab starts empty. */
+const KEPT = "jig-drawing";
+type Kept = {
+  doc: Doc;
+  /** The open tool, with its own undo and redo. */
+  tool: Base | null;
+  past: Snap[];
+  future: Snap[];
+  ideas: Ideas | null;
+  prompt: string;
+  next: number;
+};
+/** Says an action can be undone. It never takes the place of the ideas. */
+const UNDO_NOTE = /\bUndo (?:brings|puts) (?:it|them) back\.$/;
 
 /** A press on the canvas. On empty canvas it drags out a selection box; on a saved step it moves that step, or the whole selection. */
 type Press = {
@@ -150,12 +195,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
   const [after, setAfter] = useState<"tour" | "done" | "stopped" | "oops" | null>(null);
   const settle = useCallback(() => setAfter(null), []);
   /** What to offer next: the steps the reply suggested, and the other way the request could be read. */
-  const [ideasFor, setIdeas] = useState<{
-    key?: number;
-    list: string[];
-    /** The question the ideas answer, when the reply asked one. */
-    question?: string;
-  } | null>(null);
+  const [ideasFor, setIdeas] = useState<Ideas | null>(null);
   /** The last few requests and what came of them, so "it" and "the other one" can be understood. */
   const recent = useRef<{ request: string; did: string }[]>([]);
   const remember = (request: string, did: string) => {
@@ -190,6 +230,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
   const [previewG, setPreviewG] = useState<SVGGElement | null>(null);
   const [handleG, setHandleG] = useState<SVGGElement | null>(null);
   const [slots, setSlots] = useState<Record<string, SVGGElement | null>>({});
+  const [strip, setStrip] = useState<HTMLDivElement | null>(null);
   const [compareEl, setCompareEl] = useState<HTMLDivElement | null>(null);
   const artRef = useRef<SVGGElement>(null);
   const liveState = useRef<State>({});
@@ -233,9 +274,9 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
   const shut = () => {
     if (document.activeElement?.closest(".ts-details")) {
       const back =
-        opener.current?.isConnected && opener.current.closest(".ts-bar")
+        opener.current?.isConnected && opener.current.closest(".ts-bar, .ts-about")
           ? (opener.current as HTMLElement)
-          : cardRef.current?.querySelector<HTMLElement>(".ts-bar");
+          : cardRef.current?.querySelector<HTMLElement>(".ts-where");
       back?.focus({ preventScroll: true });
     }
     setDetail(undefined);
@@ -244,6 +285,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
   const stepsRef = useRef<HTMLOListElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const scroll = useRef(0); // how far down the panel they are
+  const mixed = useRef(new Map<string, string>()); // the colours mixed in the open tool, by control
 
   // The drawing as plain markup for option previews: no focus stops, roles or labels from the live drawing.
   const snapshot = useCallback(() => {
@@ -260,11 +302,18 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
     [],
   );
 
-  function open(program: string, state: State, editing: number | null, place?: Place) {
+  function open(
+    program: string,
+    state: State,
+    editing: number | null,
+    place?: Place,
+    above?: string[],
+  ) {
     liveState.current = state;
     lastEdit.current = 0; // so the first edit is its own undo step
     scroll.current = 0;
-    setActive({ key: nextKey++, program, state, editing, place });
+    mixed.current.clear();
+    setActive({ key: nextKey++, program, state, editing, place, above });
     setToolPast([]);
     setToolFuture([]);
     go(null);
@@ -286,10 +335,11 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
       state: { ...active.state, ...liveState.current },
       editing: active.editing,
       place: active.place,
+      above: active.above,
       follow: follow.current,
     };
   /** Records an undo step. Call it before changing the open tool. */
-  function note(snap = openTool()) {
+  function note(snap: Snap | null = openTool()) {
     if (!snap) return;
     if (press.current) press.current = "noted";
     setToolPast((p) => [...p.slice(-99), snap]);
@@ -297,15 +347,15 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
     setActive((a) => (a?.discarded ? { ...a, discarded: false } : a));
   }
   /** Remounts the open tool with other values or another program. */
-  function reopen({ program, state, place, follow: following }: Snap) {
+  function reopen({ program, state, place, above, follow: following }: Snap) {
     liveState.current = state;
     follow.current = following;
     lastEdit.current = 0;
     const key = nextKey++,
       was = active?.key;
-    setActive((a) => a && { ...a, key, program, state, place });
+    setActive((a) => a && { ...a, key, program, state, place, above });
     // It is still the same step, so its suggestions stay.
-    setIdeas((f) => (f && f.key === was ? { ...f, key } : f));
+    ideasMove(was, key);
     setOffer((o) => (o && o.key === was ? { ...o, key } : o));
     if (piece && !piecesOf(program).includes(piece)) go(null);
     else if (program !== active?.program) setDetail(undefined); // details refer to knobs by position, which may differ
@@ -339,6 +389,8 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
       window.removeEventListener("pointercancel", up, true);
     };
   }, []);
+  /** Where the tool that isn't saved yet goes among the steps. */
+  const spot = active ? spotFor(steps, active.program, active.above) : steps.length;
   /** The steps, with the open tool saved among them. */
   function settled(now = openTool()): Step[] {
     // While options are open, save the tool they were made from.
@@ -360,15 +412,24 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
       program,
       state,
       place,
+      hidden: was?.hidden,
+      group: was?.group,
     };
-    return was
-      ? steps.map((l, i) => (i === editing ? step : l))
-      : isBackground(program)
-        ? [step, ...steps]
-        : [...steps, step];
+    if (was) return steps.map((l, i) => (i === editing ? step : l));
+    const at = spotFor(steps, program, now.above);
+    return [...steps.slice(0, at), step, ...steps.slice(at)];
   }
+  /** Where a step is in `ls`, the steps after saving: a new one may have gone in under it. */
+  const nowAt = (ls: Step[], i: number) => {
+    const added = ls.length > steps.length ? ls.findIndex((l) => !steps.includes(l)) : ls.length;
+    return i < added ? i : i + 1;
+  };
   function save() {
-    const next = settled();
+    const next = settled(),
+      now = openTool();
+    // Options that were open are not part of the drawing, so they are kept for undo.
+    if (now && comparing)
+      putAway({ tool: now, past: toolPast, future: toolFuture, doc: history.doc, by: "discard" });
     if (next !== steps) commit({ steps: next });
     return next;
   }
@@ -389,8 +450,13 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
     remove: () => void;
     duplicate: () => void;
     reorder: typeof reorder;
-    moveStep: typeof moveStep;
+    pickAll: (ids: string[], more: boolean) => void;
+    deleteSteps: (ids: string[]) => void;
+    hideSteps: (ids: string[], hidden: boolean) => void;
+    moveSteps: typeof moveSteps;
+    renameGroup: typeof renameGroup;
     rename: typeof rename;
+    at: typeof idsAt;
   };
   const acts = useRef<Acts>(null);
   function kept(next?: (now: Acts) => void) {
@@ -398,6 +464,12 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
     if (acts.current) next?.(acts.current);
     return true;
   }
+  const idsAt = (at: number[]) => at.map((i) => steps[i].id);
+  /** The same steps after the path is kept. Saving gives an edited step a new id, but not a new position. */
+  const again = (ids: string[]) => {
+    const at = ids.map((id) => steps.findIndex((l) => l.id === id));
+    return (now: Acts) => now.at(at);
+  };
   const putDown = () => {
     if (!kept()) setHandDrawing(null);
   };
@@ -414,7 +486,9 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
     if (handDrawing) return drawControl.current?.undo();
     remember("undo", "The last change was undone");
     setStatus("");
-    const now = openTool();
+    const now = openTool(),
+      last = toolPast.at(-1);
+    if (now && last?.doc) return turnTo(last.doc, now, true, last.above);
     if (now && toolPast.length) {
       setToolFuture((f) => [now, ...f]);
       setToolPast((p) => p.slice(0, -1));
@@ -432,7 +506,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
         by: "undo",
         discarded: active?.discarded,
       });
-    if (now && now.editing == null) return; // closing a tool that was never added leaves the drawing as it is
+    if (now && now.editing == null) return ideasBefore(); // closing a tool that was never added leaves the drawing as it is
     const back = lastDropped("discard");
     if (back) return restore(back);
     if (history.past.length)
@@ -442,12 +516,49 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
         future: [doc, ...future],
       }));
   }
-  const putAway = (d: Dropped) => setDropped((all) => [...all.slice(-49), d]);
+  /** Undoes or redoes a change to the other steps. The open tool stays as it is. */
+  function turnTo(doc: Doc, now: Snap, back: boolean, above?: string[]) {
+    const here = { ...now, doc: history.doc };
+    setToolPast((p) => (back ? p.slice(0, -1) : [...p, here]));
+    setToolFuture((f) => (back ? [here, ...f] : f.slice(1)));
+    setHistory(({ past, doc: was, future }) =>
+      back
+        ? { past: past.slice(0, -1), doc, future: [was, ...future] }
+        : { past: [...past, was], doc, future: future.slice(1) },
+    );
+    follows(doc.steps, above);
+  }
+  /** Finds the open step again in a list where it may stand elsewhere. */
+  function follows(next: Step[], above?: string[]) {
+    const at = (i: number | null) => (i == null ? i : next.findIndex((l) => l.id === steps[i]?.id));
+    setActive((a) => a && { ...a, editing: at(a.editing), above });
+    setOffer((o) => (o?.base ? { ...o, base: { ...o.base, editing: at(o.base.editing) } } : o));
+  }
+  const putAway = (d: Omit<Dropped, "ideas">) =>
+    setDropped((all) => [
+      ...all.slice(-49),
+      { ...d, ideas: ideasFor?.key === active?.key ? ideasFor : null },
+    ]);
   const lastDropped = (by: Dropped["by"], doc = history.doc) =>
     dropped.findLast((d) => d.by === by && d.doc === doc);
+  /** A tool that was never added takes its ideas with it, and the ones from before it are back. */
+  const ideasBefore = () =>
+    setIdeas((f) => {
+      while (f && f.key === active?.key) f = f.before ?? null;
+      return f;
+    });
+  /** The same tool under a new key keeps its ideas. */
+  const ideasMove = (was: number | undefined, key: number) =>
+    setIdeas((f) => (f && f.key === was ? { ...f, key } : f));
   function restore(d: Dropped) {
-    const { tool, past, future } = d;
-    open(tool.program, tool.state, tool.editing, tool.place);
+    const { tool, past } = d,
+      other = d.future.findIndex((s) => s.doc);
+    // The drawing may have changed since, and then what was undone in it can't be redone.
+    const gone = d.by === "discard" && d.future[other]?.doc !== history.future[0],
+      future = other >= 0 && gone ? d.future.slice(0, other) : d.future;
+    const key = nextKey; // the key open() is about to assign
+    open(tool.program, tool.state, tool.editing, tool.place, tool.above);
+    if (d.ideas) setIdeas({ ...d.ideas, key });
     if (d.discarded || d.by === "discard") setActive((a) => a && { ...a, discarded: true });
     follow.current = tool.follow;
     setToolPast(past);
@@ -463,14 +574,18 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
     if (streaming || handDrawing || !canRedo) return;
     const now = openTool();
     setStatus("");
+    if (now && toolFuture[0]?.doc)
+      return turnTo(toolFuture[0].doc, now, false, toolFuture[0].above);
     if (now && toolFuture.length) {
       setToolPast((p) => [...p, now]);
       setToolFuture((f) => f.slice(1));
       return reopen(toolFuture[0]);
     }
     setActive(null);
-    if (now && active?.discarded)
+    if (now && active?.discarded) {
+      ideasBefore();
       return putAway({ tool: now, past: toolPast, future: [], doc: history.doc, by: "discard" });
+    }
     const undone = lastDropped("undo");
     if (undone) return restore(undone);
     const [next] = history.future,
@@ -673,12 +788,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
     const i = active?.editing;
     if (i == null) return;
     if (joining((now) => now.reorder(by))) return;
-    const ls = [...save()],
-      at = scroll.current;
-    [ls[i], ls[i + by]] = [ls[i + by], ls[i]];
-    commit({ steps: ls });
-    open(ls[i + by].program, ls[i + by].state, i + by, ls[i + by].place);
-    scroll.current = at; // so Forward can be pressed again
+    rearrange((ls) => nudged(ls, i, by) ?? ls);
   }
   function duplicate() {
     if (!active) return duplicateSelection();
@@ -690,9 +800,12 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
   function addCopies(from: Step[], ls: Step[], times = 1) {
     const by = (times * 40 * Math.min(canvas.w, canvas.h)) / 1000,
       across = { ...repivot(undefined, 500, 500), x: by, y: by };
-    const copies = from
-      .filter((l) => !isBackground(l.program)) // a second background would cover the drawing
-      .map((l) => ({ ...l, id: `l${nextKey++}`, place: placeWithin(across, l.place) }));
+    const copies = ownGroups(
+      from
+        .filter((l) => !isBackground(l.program)) // a second background would cover the drawing
+        .map((l) => ({ ...l, id: `l${nextKey++}`, place: placeWithin(across, l.place) })),
+      () => `g${nextKey++}`,
+    );
     if (!copies.length) return;
     const next = [...ls, ...copies];
     commit({ steps: next });
@@ -719,46 +832,105 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
   }
   function selectAll() {
     if (sizing) return;
-    const { ls } = putBack();
-    if (ls.length)
+    const { ls } = putBack(),
+      seen = ls.filter((l) => !l.hidden);
+    if (seen.length)
       select(
-        ls.map((l) => l.id),
+        seen.map((l) => l.id),
         ls,
       );
   }
-  /** Changes the list of steps, and opens the one that was open again. */
-  function rearrange(change: (ls: Step[], at: (i: number) => number) => Step[]) {
+  /** Changes the list of steps. The open tool stays as it is, unless its step is among `away`: that one is saved and closed first.
+   *  `afresh` saves the open step first and opens it again, for a change to the step itself. `moved` are the steps that change places. `now` gives the ids steps have once it is saved. */
+  function rearrange(
+    change: (ls: Step[], at: (i: number) => number, now: (ids: string[]) => string[]) => Step[],
+    away: string[] = [],
+    afresh = false,
+    moved: string[] = [],
+  ) {
+    const tool = openTool(),
+      opened = active?.editing == null ? OPEN : steps[active.editing].id;
+    if (tool && !sizing && !afresh && !away.includes(opened)) {
+      const next = change(
+        steps,
+        (i) => i,
+        (ids) => ids,
+      );
+      if (next === steps) return;
+      note({ ...tool, doc: history.doc });
+      lastEdit.current = 0; // the next edit is an undo step of its own
+      commit({ steps: next });
+      // A new tool stays over the steps that were under it, apart from the ones being moved.
+      const under = steps
+        .slice(0, spot)
+        .findLast((l) => !moved.includes(l.id) && next.some((n) => n.id === l.id));
+      return follows(
+        next,
+        tool.above && next.slice(next.findIndex((l) => l.id === under?.id) + 1).map((l) => l.id),
+      );
+    }
     keepSize();
-    const { ls, was } = putBack(),
-      first = ls.length > steps.length && ls[0].id !== steps[0]?.id ? 1 : 0; // a new background went in under the rest
-    const next = change(ls, (i) => i + first);
+    const { ls, was } = putBack();
+    const now = (ids: string[]) =>
+      steps.flatMap((l, i) => (ids.includes(l.id) ? [ls[nowAt(ls, i)].id] : []));
+    const next = change(ls, (i) => nowAt(ls, i), now);
     commit({ steps: next });
-    if (was) select([was], next);
+    if (!was || now(away).includes(was)) return;
+    ideasMove(active?.key, nextKey); // the key open() is about to assign
+    select([was], next);
   }
-  function moveStep(from: number, to: number) {
-    if (from === to || streaming || kept((now) => now.moveStep(from, to))) return;
-    rearrange((ls, at) => {
-      const next = [...ls],
-        [step] = next.splice(at(from), 1);
-      next.splice(at(to), 0, step);
-      return next;
-    });
+  function moveSteps(ids: string[], to: number, into?: string | null) {
+    const same = again(ids);
+    if (streaming || kept((now) => now.moveSteps(same(now), to, into))) return;
+    rearrange((ls, at, now) => moveTo(ls, now(ids), at(to), into), [], false, ids);
+  }
+  function deleteSteps(ids: string[]) {
+    const same = again(ids);
+    if (streaming || kept((now) => now.deleteSteps(same(now)))) return;
+    // Its button goes too, so the keyboard carries on from the step beside it.
+    focusStep(
+      steps.findLast(
+        (l, i) => !ids.includes(l.id) && i < steps.findLastIndex((x) => ids.includes(x.id)),
+      ) ?? steps.find((l) => !ids.includes(l.id)),
+    );
+    rearrange((ls, _, now) => ls.filter((l) => !now(ids).includes(l.id)), ids);
+    setStatus(
+      ids.length > 1
+        ? `Deleted ${ids.length}. Undo brings them back.`
+        : "Deleted. Undo brings it back.",
+    );
+  }
+  function hideSteps(ids: string[], hidden: boolean) {
+    const same = again(ids);
+    if (streaming || kept((now) => now.hideSteps(same(now), hidden))) return;
+    if (hidden) setSelectedIds((all) => all.filter((id) => !ids.includes(id)));
+    rearrange(
+      (ls, _, now) => ls.map((l) => (now(ids).includes(l.id) ? { ...l, hidden } : l)),
+      hidden ? ids : [],
+    );
+  }
+  function renameGroup(id: string, name: string) {
+    if (!name || streaming || kept((now) => now.renameGroup(id, name))) return;
+    rearrange((ls) => ls.map((l) => (l.group?.id === id ? { ...l, group: { id, name } } : l)));
   }
   function rename(i: number, title: string) {
     if (!title || title === steps[i].title || kept((now) => now.rename(i, title))) return;
-    rearrange((ls, at) =>
-      ls.map((l, n) =>
-        n === at(i)
-          ? {
-              ...l,
-              title,
-              program: l.program.replace(
-                /(\bTool\(\s*)"(?:[^"\\]|\\.)*"/,
-                (_, start) => start + JSON.stringify(title),
-              ),
-            }
-          : l,
-      ),
+    rearrange(
+      (ls, at) =>
+        ls.map((l, n) =>
+          n === at(i)
+            ? {
+                ...l,
+                title,
+                program: l.program.replace(
+                  /(\bTool\(\s*)"(?:[^"\\]|\\.)*"/,
+                  (_, start) => start + JSON.stringify(title),
+                ),
+              }
+            : l,
+        ),
+      [],
+      active?.editing === i,
     );
   }
 
@@ -805,6 +977,59 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
       now = was ? [was] : selection.map((l) => l.id);
     select(now.includes(id) ? now.filter((x) => x !== id) : [...now, id], ls);
   }
+  /** Picks a whole group. With Shift, adds it to the selection, or takes it out. */
+  function pickAll(ids: string[], more: boolean) {
+    const same = again(ids);
+    if (kept((now) => now.pickAll(same(now), more))) return;
+    keepSize();
+    setHandDrawing(null);
+    const at = ids.map((id) => steps.findIndex((l) => l.id === id)),
+      { ls, was } = putBack(),
+      now = at.map((i) => ls[nowAt(ls, i)].id),
+      had = !more ? [] : was ? [was] : selection.map((l) => l.id);
+    select(
+      now.every((id) => had.includes(id))
+        ? had.filter((id) => !now.includes(id))
+        : [...new Set([...had, ...now])],
+      ls,
+    );
+  }
+  /** The group the selection is all of, if it is one. */
+  const oneGroup =
+    selection[0]?.group &&
+    selection.every((l) => l.group?.id === selection[0].group?.id) &&
+    selection.length === steps.filter((l) => l.group?.id === selection[0].group?.id).length
+      ? selection[0].group
+      : undefined;
+  function group() {
+    if (!selection.length || oneGroup) return;
+    const next = grouped(
+      steps,
+      selection.map((l) => l.id),
+      { id: `g${nextKey++}`, name: newGroupName(steps) },
+    );
+    if (next === steps) return setStatus("A background stays at the back, so it can't be grouped.");
+    commit({ steps: regrouped(next, []) });
+  }
+  function ungroup() {
+    const id = (oneGroup ?? (active?.editing != null ? steps[active.editing]?.group : undefined))
+      ?.id;
+    if (id) rearrange((ls) => ls.map((l) => (l.group?.id === id ? { ...l, group: undefined } : l)));
+  }
+  /** These steps, with everything they are grouped with. */
+  const family = (ids: string[]) => {
+    const groups = steps.flatMap((l, i) =>
+      l.group && ids.includes(active?.editing === i ? OPEN : l.id) ? [l.group.id] : [],
+    );
+    return [
+      ...new Set([
+        ...ids,
+        ...steps.flatMap((l, i) =>
+          l.group && groups.includes(l.group.id) ? [active?.editing === i ? OPEN : l.id] : [],
+        ),
+      ]),
+    ];
+  };
   /** Backgrounds stay at the canvas edges, so they are never moved with the rest. */
   const moved = (ls: Step[], ids: string[], place: Place) =>
     ls.map((l) =>
@@ -839,10 +1064,10 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
   }
   /** Moves focus to a step before the selection's card closes and drops it. */
   const focusStep = (l: Step | undefined) => {
-    if (l)
-      stepsRef.current
-        ?.querySelectorAll<HTMLElement>("button.st-step")
-        [steps.indexOf(l)]?.focus({ preventScroll: true });
+    const row = (id: string | undefined) =>
+      stepsRef.current?.querySelector<HTMLElement>(`[data-row="${id}"] .st-step`);
+    // In a group that is shut, only the group's own row is there.
+    (row(l?.id) ?? row(l?.group?.id))?.focus({ preventScroll: true });
   };
   const carried = ([ax, ay]: readonly [number, number], e: PointerEvent): Place => {
     const [x, y] = toLocal(svg!, e);
@@ -858,12 +1083,12 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
       b = { x: Math.min(x, ax), y: Math.min(y, ay), w: Math.abs(x - ax), h: Math.abs(y - ay) };
     return {
       ...b,
-      hits: [
+      hits: family([
         ...new Set([
           ...(!e.shiftKey ? [] : active ? [OPEN] : selection.map((l) => l.id)),
           ...p.lines.flatMap(([id, lines]) => (touches(lines, b) ? [id] : [])),
         ]),
-      ],
+      ]),
     };
   };
   useListeners(stage, {
@@ -888,7 +1113,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
         handDrawing ||
         sizing ||
         comparing ||
-        el.closest(".st-panel, .st-over, .st-whole") ||
+        el.closest(".st-panel, .ts-about, .st-over, .st-whole") ||
         (!stepId && el.closest(".st-preview") && !el.closest("[data-backdrop]"))
       )
         return;
@@ -897,7 +1122,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
         id: e.pointerId,
         at: toLocal(svg, e),
         from: [e.clientX, e.clientY],
-        ids: stepId ? (now.includes(stepId) ? now : [stepId]) : null,
+        ids: stepId ? (now.includes(stepId) ? now : family([stepId])) : null, // a group moves as one
         moved: false,
         lines: [],
       };
@@ -915,6 +1140,10 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
           return; // touch needs a larger threshold
         p.moved = dragged.current = true;
         stage.setPointerCapture(e.pointerId);
+        if (p.ids?.includes(OPEN)) {
+          const { was } = putBack(); // the open one is in the group, so it goes along
+          p.ids = p.ids.flatMap((id) => (id !== OPEN ? [id] : was ? [was] : []));
+        }
         const openTool =
           active && previewG && !isBackground(active.program) ? [[OPEN, previewG] as const] : [];
         if (!p.ids)
@@ -922,7 +1151,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
             ...openTool,
             ...steps.flatMap((l, i) => {
               const g = slots[l.id];
-              return g && active?.editing !== i && !isBackground(l.program)
+              return g && active?.editing !== i && !l.hidden && !isBackground(l.program)
                 ? [[l.id, g] as const]
                 : [];
             }),
@@ -951,7 +1180,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
           { ls } = putBack(),
           next = moved(ls, p.ids, place);
         commit({ steps: next });
-        return p.ids.length > 1 ? undefined : select(p.ids, next);
+        return select(p.ids, next);
       }
       const { hits } = boxed(p, e);
       if (hits.length === 1 && hits[0] === OPEN) return;
@@ -992,11 +1221,11 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
     setStatus("");
     void startVoice();
   }
-  const askBox = useRef<HTMLInputElement>(null);
+  const askBox = useRef<HTMLTextAreaElement>(null);
   const typed = useRef(false); // something was typed in it since the last request
   useEffect(() => {
     // The newest words stay in sight.
-    if (listening && askBox.current) askBox.current.scrollLeft = askBox.current.scrollWidth;
+    if (listening && askBox.current) askBox.current.scrollTop = askBox.current.scrollHeight;
   }, [listening, prompt]);
   const voiceKey = useIsMac() ? "⌥V" : "Alt+V";
   // Hovering or focusing a knob highlights its row in the card, and the other way round.
@@ -1008,14 +1237,23 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
       if (id === on) return;
       document.querySelectorAll(".is-linked").forEach((el) => el.classList.remove("is-linked"));
       on = id;
-      if (id)
+      // One knob can have two rows, like the length and angle of a clock hand.
+      for (const one of id.split(" ").filter(Boolean))
         document
-          .querySelectorAll(`[data-knob="${CSS.escape(id)}"]`)
+          .querySelectorAll(`[data-knob~="${CSS.escape(one)}"]`)
           .forEach((el) => el.classList.add("is-linked"));
     };
     document.addEventListener("pointerover", light);
     document.addEventListener("focusin", light);
+    // A finger that has let go points at nothing.
+    const lifted = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse") light(new Event("lifted"));
+    };
+    document.addEventListener("pointerup", lifted);
+    document.addEventListener("pointercancel", lifted);
     return () => {
+      document.removeEventListener("pointerup", lifted);
+      document.removeEventListener("pointercancel", lifted);
       document.removeEventListener("pointerover", light);
       document.removeEventListener("focusin", light);
     };
@@ -1026,13 +1264,15 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
   /** Index in toolPast of the tool the open options were made from. */
   const origin = comparing ? toolPast.findLastIndex((s) => isTool(s.program)) : -1;
   /** What to return to if a new step fails to arrive. */
-  const movedFrom = useRef<Base | null>(null);
+  const movedFrom = useRef<(Base & { key?: number }) | null>(null);
   const stepBack = () => {
     const b = movedFrom.current;
     movedFrom.current = null;
     follow.current = b?.follow;
-    if (b) open(b.program, b.state, b.editing, b.place);
-    else setActive(null);
+    const key = nextKey; // the key open() is about to assign
+    if (!b) return setActive(null);
+    open(b.program, b.state, b.editing, b.place);
+    ideasMove(b.key, key);
   };
   /** Stop, Discard, Back and Escape. A saved step keeps its edits, and undo restores a discarded tool. */
   function close() {
@@ -1052,7 +1292,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
     const tool = openTool();
     if (origin >= 0) {
       if (tool) setToolFuture((f) => [tool, ...f]);
-      setToolPast(toolPast.slice(0, origin));
+      setToolPast(toolPast.filter((s, i) => i < origin || s.doc));
       return reopen(toolPast[origin]);
     }
     if (active?.editing != null) save();
@@ -1060,6 +1300,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
       setDropped(discards);
       putAway({ tool, past: toolPast, future: toolFuture, doc: history.doc, by: "discard" });
       setStatus("Discarded. Undo brings it back.");
+      ideasBefore();
     }
     setActive(null);
   }
@@ -1091,7 +1332,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
           : after === "done" &&
               active &&
               isTool(active.program) &&
-              piecesOf(active.program).length > 1
+              piecesNow(active.program, active.state).length > 1
             ? "Click a piece"
             : /Handle\(/.test(active?.program ?? "")
               ? "Drag the knobs"
@@ -1118,8 +1359,8 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
       set: typedPlace,
       order: reorder,
       duplicate,
-      canRaise: active?.editing != null && active.editing < steps.length - 1,
-      canLower: !!active?.editing,
+      canRaise: active?.editing != null && !!nudged(steps, active.editing, 1),
+      canLower: active?.editing != null && !!nudged(steps, active.editing, -1),
     },
     busy: busy && `${busy}…`,
     progress,
@@ -1127,8 +1368,8 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
     follow,
     ticking,
     scroll,
+    mixed,
     note: () => note(),
-    ask: (text) => void ask(text),
     back: origin >= 0,
     cancel: close,
     program: active?.program,
@@ -1145,7 +1386,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
         program,
         handOf(active?.program ?? "").filter((sh) => piecesOf(program).includes(sh)),
       );
-      reopen({ program: kept, state, place: active?.place });
+      reopen({ program: kept, state, place: active?.place, above: active?.above });
       setStatus("");
     },
     apply,
@@ -1164,6 +1405,65 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
     setActive(null);
     setStatus("Deleted. Undo brings it back.");
   }
+
+  // The drawing outlives the page: it is put away when the page goes, and taken out when it is back.
+  const keep = useRef<() => Kept | null>(() => null);
+  useEffect(() => {
+    keep.current = () => {
+      const tool = job && !job.refine ? null : openTool(); // one still arriving is not whole
+      const words = prompt.trim() ? prompt : (job?.text ?? ""); // a request still being answered can be sent again
+      return steps.length || tool || words || canvas.w !== HOME.w || canvas.h !== HOME.h
+        ? {
+            doc: history.doc,
+            tool,
+            // The drawing's own undo steps don't outlive the page.
+            past: tool ? toolPast.filter((s) => !s.doc) : [],
+            future: tool ? toolFuture.filter((s) => !s.doc) : [],
+            ideas: ideasFor,
+            prompt: words,
+            next: nextKey,
+          }
+        : null;
+    };
+  });
+  useLayoutEffect(() => {
+    try {
+      const kept = JSON.parse(sessionStorage.getItem(KEPT) ?? "null") as Kept | null;
+      sessionStorage.removeItem(KEPT); // so one that can't be shown fails only once
+      if (kept) {
+        nextKey = Math.max(nextKey, kept.next);
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- the server draws the page first, and can't see this tab's storage
+        setHistory({ past: [], doc: kept.doc, future: [] });
+        setPrompt(kept.prompt);
+        const key = nextKey, // the key open() is about to assign
+          { tool, ideas } = kept;
+        if (tool) {
+          open(tool.program, tool.state, tool.editing, tool.place, tool.above);
+          setToolPast(kept.past);
+          setToolFuture(kept.future);
+          follow.current = tool.follow;
+        }
+        setIdeas(ideas && { ...ideas, key: tool ? key : ideas.key });
+      }
+    } catch {} // storage is off, or holds something else: start empty
+    const putAside = () => {
+      const now = keep.current();
+      try {
+        if (now) sessionStorage.setItem(KEPT, JSON.stringify(now));
+        else sessionStorage.removeItem(KEPT);
+      } catch {}
+    };
+    // Closing the tab does lose it, and the page can't tell closing from reloading, so the browser asks.
+    const stay = (e: BeforeUnloadEvent) => {
+      if (keep.current() || drawControl.current?.started()) e.preventDefault();
+    };
+    window.addEventListener("pagehide", putAside);
+    window.addEventListener("beforeunload", stay);
+    return () => {
+      window.removeEventListener("pagehide", putAside);
+      window.removeEventListener("beforeunload", stay);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, when the page opens
 
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   useEffect(() => {
@@ -1219,9 +1519,13 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
         else undo();
         return;
       }
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.shiftKey && key === "g") {
+        e.preventDefault();
+        return ungroup();
+      }
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && !handDrawing) {
         if (key === "c" && String(getSelection())) return; // words, not shapes
-        const act = { a: selectAll, c: copy, d: duplicate, v: paste }[key];
+        const act = { a: selectAll, c: copy, d: duplicate, g: group, v: paste }[key];
         if (act) {
           e.preventDefault();
           act();
@@ -1268,7 +1572,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
     follow.current = false; // a saved step doesn't start following the time again
     const { id } = steps[i],
       ls = save(),
-      moved = ls.findIndex((l) => l.id === id); // saving a background inserts it first, which shifts the rest
+      moved = ls.findIndex((l) => l.id === id); // saving a tool that goes under others shifts them
     if (moved >= 0) i = moved;
     const { program, state, place } = ls[i];
     setHandDrawing(null);
@@ -1277,21 +1581,23 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
   }
 
   // Opening or closing a tool removes the focused element, so move focus to the card, or back to the step.
-  const wasOpen = useRef<Active | null>(null);
+  const wasOpen = useRef<number | null>(null);
   useEffect(() => {
     if (streaming) return;
     const at = document.activeElement,
       was = wasOpen.current;
-    wasOpen.current = active;
+    wasOpen.current = active && (active.editing ?? spot);
     if (at !== document.body && !at?.closest(".st-layer")) return;
     if (active)
-      return cardRef.current?.querySelector<HTMLElement>(".ts-bar")?.focus({ preventScroll: true });
-    const rows = stepsRef.current?.querySelectorAll<HTMLElement>("button.st-step");
-    if (was)
-      (rows?.[was.editing ?? rows.length - 1] ?? rows?.[rows.length - 1])?.focus({
+      return cardRef.current
+        ?.querySelector<HTMLElement>(".ts-where")
+        ?.focus({ preventScroll: true });
+    const rows = stepsRef.current?.querySelectorAll<HTMLElement>("button[data-id]");
+    if (was != null && rows)
+      ([...rows].find((r) => r.dataset.at === String(was)) ?? rows[rows.length - 1])?.focus({
         preventScroll: true,
       });
-  }, [streaming, active]);
+  }, [streaming, active, spot]);
 
   /** base: the tool to change, or null to make a new one. */
   async function ask(text: string, base = openTool(), as?: As) {
@@ -1300,7 +1606,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
     let past = toolPast; // undo history of the tool being changed
     if (base && base.editing !== (active ? active.editing : undefined)) {
       follow.current = base.follow;
-      open(base.program, base.state, base.editing, base.place);
+      open(base.program, base.state, base.editing, base.place, base.above);
       past = [];
     }
     // A request while a canvas size is being tried out applies that size.
@@ -1331,7 +1637,8 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
     abort.current = ctrl;
     setStatus("");
     setAfter(null);
-    setIdeas(null);
+    // What was offered stays until there is something new to offer. A question has its answer now.
+    setIdeas((f) => (f?.question ? (f.before ?? null) : f));
     setOffer(null);
     setJob({ text, refine: !!base });
     if (!base) {
@@ -1342,8 +1649,9 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
     const key = nextKey++;
     let saved: Step | null = null; // the tool this request moved on from
     movedFrom.current = null;
+    let above: string[] | undefined; // the steps the new one goes under
     const show = (program: string) => {
-      if (!base) setActive({ key, program, state: {}, editing: null });
+      if (!base) setActive({ key, program, state: {}, editing: null, above });
     };
     // Only a tool, or options made from one, can be moved on from, and not when the person said they meant a change.
     const canMoveOn = () =>
@@ -1360,6 +1668,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
         editing: i,
         place: saved.place,
         follow: base?.follow,
+        key: active?.key,
       };
       movedFrom.current = back;
       base = null;
@@ -1381,11 +1690,11 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
         h: Math.round(b.h),
         centre: [Math.round(b.x + b.w / 2), Math.round(b.y + b.h / 2)],
       };
-    /** The step each number stands for in this request. A new tool that isn't saved yet comes after the last. */
-    const numbered: (string | undefined)[] = [
-      ...steps.map((l) => l.id),
-      ...(base && base.editing == null ? [undefined] : []),
-    ];
+    /** The step each number stands for in this request. A new tool that isn't saved yet has none, but counts where it will go. */
+    const numbered: (string | undefined)[] = steps.map((l) => l.id),
+      newAt = base && base.editing == null ? spotFor(steps, base.program, base.above) : null;
+    if (newAt != null) numbered.splice(newAt, 0, undefined);
+    const numberOf = (l: Step) => numbered.indexOf(l.id) + 1;
     const openId = base?.editing != null ? steps[base.editing]?.id : undefined;
     const boxes = new Map(
       steps.map((l) => [l.id, measured([{ el: slots[l.id] ?? null, place: l.place }])]),
@@ -1395,22 +1704,23 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
       (openId && active?.editing !== base.editing
         ? boxes.get(openId)
         : measured([{ el: previewG, place: base.place }]));
-    const about = (program: string) => ({
+    const about = ({ program, state }: { program: string; state: State }) => ({
       title: titleIn(program, "Step"),
-      pieces: piecesOf(program).map(words),
+      pieces: piecesNow(program, state).map(words),
       background: isBackground(program) || undefined,
     });
     // One list of what is on the canvas, bottom to top, in the order the steps are numbered.
     const scene = {
-      steps: steps.map((l, i) =>
-        l.id === openId
-          ? { step: i + 1, open: true }
-          : { step: i + 1, ...about(l.program), ...round(boxes.get(l.id) ?? null) },
-      ),
+      steps: steps.map((l) => ({
+        step: numberOf(l),
+        ...(l.id === openId ? { open: true } : { ...about(l), ...round(boxes.get(l.id) ?? null) }),
+        hidden: l.hidden || undefined,
+        group: l.group?.name,
+      })),
       openTool: base && {
-        step: (base.editing ?? steps.length) + 1,
+        step: (base.editing ?? newAt ?? 0) + 1,
         saved: base.editing != null,
-        ...about(base.program),
+        ...about(base),
         ...round(openBox ?? null),
       },
       selected: selected.length ? selected : undefined,
@@ -1444,9 +1754,16 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
     /** Acts on what the first line of the reply says it is about. */
     const steer = (soFar: string) => {
       if (turned) return;
-      const { step, on } = aimOf(soFar);
+      const { step, on, under } = aimOf(soFar);
       if (step === "change") turnTo(on);
-      else if (step === "next" && canMoveOn()) moveOn();
+      else if (step === "next") {
+        if (canMoveOn()) moveOn();
+        above = under
+          ? numbered
+              .slice(under - 1)
+              .flatMap((id) => (id && id !== openId ? id : (saved?.id ?? [])))
+          : undefined; // the open tool has a new id once it is saved
+      }
     };
     try {
       const res = await fetch("/api/studio", {
@@ -1456,8 +1773,10 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
           prompt: text,
           canvas: edgesOf(size),
           scene,
-          drawing: steps.flatMap(({ id, program, state, place }, i) =>
-            id === openId ? [] : [{ step: i + 1, ...asSent(program, state), place }],
+          drawing: steps.flatMap((l) =>
+            l.id === openId
+              ? []
+              : [{ step: numberOf(l), ...asSent(l.program, l.state), place: l.place }],
           ),
           current: base && asSent(base.program, base.state),
           inside: within || undefined,
@@ -1570,9 +1889,10 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
           flushSync(() => {
             setJob(null);
             setAfter("done");
-            if (back >= 0) {
-              const l = edited[back];
+            const l = edited[back];
+            if (l && (!l.hidden || saved.find((x) => x.id === openNow)?.hidden)) {
               follow.current = false;
+              ideasMove(active?.key, nextKey); // the key open() is about to assign
               open(l.program, l.state, back, l.place);
             } else setActive(null);
             setStatus(`${did.join(" ")} Undo puts it back.`);
@@ -1584,11 +1904,12 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
             setJob(null);
             setAfter("done");
             if (!base) setActive(null);
-            setIdeas({
+            setIdeas((f) => ({
               key: base ? active?.key : undefined,
               list: list.slice(0, 3),
               question: String(ui.props?.question),
-            });
+              before: f,
+            }));
           });
           remember(text, `Asked: ${ui.props?.question}`);
         } else {
@@ -1602,8 +1923,9 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
           if (act !== "undo") remember(text, act === "open" ? `Opened step ${on}` : `Did ${act}`);
           // After that has rendered, so the action sees the studio as it is now.
           setTimeout(() => {
-            const now = acts.current;
-            if (act === "open" && steps[on - 1]) now?.openStep(on - 1);
+            const now = acts.current,
+              at = steps.findIndex((l) => l.id === numbered[on - 1]);
+            if (act === "open" && at >= 0) now?.openStep(at);
             else if (act === "undo") now?.undo();
             else if (act === "redo") now?.redo();
             else if (act === "add" && base) now?.apply();
@@ -1651,7 +1973,13 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
       // Flushed together, or a frame can paint before the new tool has its values.
       const opened = nextKey; // the key open() is about to assign
       flushSync(() => {
-        open(program, state, base?.editing ?? null, base?.place);
+        open(
+          program,
+          state,
+          base?.editing ?? null,
+          base?.place,
+          aim.step === "next" && as !== "change" ? above : base?.above,
+        );
         if (within && piecesOf(program).includes(within)) go(within);
         if (base) setToolPast([...past.filter((s) => s !== base), base]);
         setJob(null);
@@ -1661,7 +1989,12 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
         );
         // The status and the suggestions share a line, and suggestions matter more.
         if (checked.fixed && !ideasOf(program).length) setStatus(checked.fixed);
-        setIdeas({ key: opened, list: ideasOf(program) });
+        const list = ideasOf(program);
+        setIdeas((f) => ({
+          key: opened,
+          list: base && !list.length ? (f?.list ?? []) : list,
+          before: base ? f?.before : f,
+        }));
       });
       jobEnded.current = Date.now();
       remember(
@@ -1712,9 +2045,11 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
   // Shown with the tool they came with and after it is saved, but not while another step is open or options are being compared.
   const ideas =
     ideasFor && !comparing && (!active || active.key === ideasFor.key) ? ideasFor.list : [];
+  const undoNote = !active && !failed && UNDO_NOTE.test(status) && ideas.length > 0 ? status : "";
   // Notes about the last reply give way to the suggestions after a few seconds.
   useEffect(() => {
-    if (!/^(Removed|Deleted .*puts it back|No API key yet: this)/.test(status) || failed) return;
+    if (failed || !(UNDO_NOTE.test(status) || /^(Removed|No API key yet: this)/.test(status)))
+      return;
     const t = setTimeout(() => setStatusText((now) => (now === status ? "" : now)), 6000);
     return () => clearTimeout(t);
   }, [status, failed]);
@@ -1780,8 +2115,13 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
       remove,
       duplicate,
       reorder,
-      moveStep,
+      moveSteps,
       rename,
+      renameGroup,
+      pickAll,
+      deleteSteps,
+      hideSteps,
+      at: idsAt,
     };
   });
 
@@ -1804,11 +2144,11 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
     );
   const canUndo =
     !streaming && !!(handDrawing || active || lastDropped("discard") || history.past.length);
-  const behind = active?.editing == null && !!active && isBackground(active.program);
   return (
     <div className="st-root" data-tour={after === "tour" || undefined}>
       <Steps
         steps={steps}
+        spot={spot}
         listRef={stepsRef}
         isOn={(i) => active?.editing === i || chosen.includes(steps[i].id)}
         making={
@@ -1828,8 +2168,13 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
           leave(); // it may be out of sight
           openStep(i);
         }}
-        onMove={moveStep}
+        onMove={moveSteps}
         onRename={rename}
+        onPickAll={pickAll}
+        onRenameGroup={renameGroup}
+        onHide={hideSteps}
+        onDelete={deleteSteps}
+        onDiscard={active?.editing == null ? close : undefined}
         onExport={
           (active ? isTool(active.program) : steps.length) && !streaming ? exportSvg : undefined
         }
@@ -1881,13 +2226,13 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
                   fill="#fff"
                 />
                 <g ref={artRef}>
-                  {behind && preview}
                   {steps.flatMap((l, i) => [
+                    active?.editing == null && spot === i && preview,
                     <StepSlot
                       key={l.id}
                       id={l.id}
                       title={l.title}
-                      hidden={active?.editing === i}
+                      hidden={active?.editing === i || !!l.hidden}
                       chosen={chosen.includes(l.id)}
                       transform={placeOf(l)}
                       onEl={onSlot}
@@ -1898,7 +2243,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
                     />,
                     active?.editing === i && preview,
                   ])}
-                  {active?.editing == null && !behind && preview}
+                  {active?.editing == null && spot === steps.length && preview}
                 </g>
               </svg>
               {/* Knobs have their own SVG, so one outside the canvas can still be reached */}
@@ -1996,74 +2341,81 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
             </div>
             {active && <div ref={setCompareEl} className="st-compare-layer" />}
           </div>
-          <aside className="st-panel" aria-label="What is open">
-            {active && (
-              <div
-                className="st-card-wrap"
-                ref={cardRef}
-                role="region"
-                aria-label={sizing ? "Canvas" : comparing ? "Options" : "Tool"}
-              >
-                <StudioContext.Provider value={host}>
-                  <ThemeProvider mode="dark" darkTheme={JIG_DARK}>
-                    <Renderer
-                      key={active.key}
-                      response={active.program}
-                      library={library}
-                      initialState={active.state}
-                      isStreaming={streaming}
-                      onStateUpdate={track}
-                    />
-                  </ThemeProvider>
-                </StudioContext.Provider>
-              </div>
-            )}
-            {selection.length > 0 && (
-              <div className="st-card-wrap" role="region" aria-label="Selection">
-                <SelectionCard
-                  key={grip}
-                  count={selection.length}
-                  box={selectionBox}
-                  onPlace={(p, live) => {
-                    if (!still) return;
-                    const place = { ...still, ...p };
-                    if (live) setMoving({ ids: selection.map((l) => l.id), place });
-                    else if (JSON.stringify(place) === JSON.stringify(still)) setMoving(null);
-                    else moveSelection(place); // unchanged
-                  }}
-                  onDuplicate={duplicateSelection}
-                  onDelete={() => {
-                    focusStep(steps.findLast((l) => !selection.includes(l)));
-                    deleteSelection();
-                  }}
-                  onDone={() => {
-                    focusStep(selection[selection.length - 1]);
-                    setSelectedIds([]);
-                  }}
-                />
-              </div>
-            )}
-            {streaming && !refining && (
-              <div className="st-card-wrap is-placeholder">
-                <Header
-                  name={job.text}
-                  where={<h2 className="ui-title ts-card-title">{job.text}</h2>}
-                  about={progress || <p className="ui-note ts-busy">{busy}…</p>}
+          <div ref={setStrip} className="st-top" />
+          <TopStrip.Provider value={strip}>
+            <aside className="st-panel" aria-label="What is open">
+              {active && (
+                <div
+                  className="st-card-wrap"
+                  ref={cardRef}
+                  role="region"
+                  aria-label={sizing ? "Canvas" : comparing ? "Options" : "Tool"}
                 >
-                  <button type="button" className="ui-btn is-filled ts-cancel" onClick={close}>
-                    Stop
-                  </button>
-                </Header>
-              </div>
-            )}
-            {!active && !streaming && !selection.length && (
-              <p className="ui-note st-none">
-                {steps.length
-                  ? "Click a step, or its shape in the drawing, to open its tool here. Shift-click to select several."
-                  : "The tool for each step opens here."}
-              </p>
-            )}
-          </aside>
+                  <StudioContext.Provider value={host}>
+                    <ThemeProvider mode="dark" darkTheme={JIG_DARK}>
+                      <Renderer
+                        key={active.key}
+                        response={active.program}
+                        library={library}
+                        initialState={active.state}
+                        isStreaming={streaming}
+                        onStateUpdate={track}
+                      />
+                    </ThemeProvider>
+                  </StudioContext.Provider>
+                </div>
+              )}
+              {selection.length > 0 && (
+                <div className="st-card-wrap" role="region" aria-label="Selection">
+                  <SelectionCard
+                    key={grip}
+                    title={oneGroup?.name ?? `${selection.length} steps selected`}
+                    onGroup={oneGroup ? undefined : group}
+                    onUngroup={oneGroup ? ungroup : undefined}
+                    box={selectionBox}
+                    onPlace={(p, live) => {
+                      if (!still) return;
+                      const place = { ...still, ...p };
+                      if (live) setMoving({ ids: selection.map((l) => l.id), place });
+                      else if (JSON.stringify(place) === JSON.stringify(still)) setMoving(null);
+                      else moveSelection(place); // unchanged
+                    }}
+                    onDuplicate={duplicateSelection}
+                    onDelete={() => {
+                      focusStep(steps.findLast((l) => !selection.includes(l)));
+                      deleteSelection();
+                    }}
+                    onDone={() => {
+                      focusStep(selection[selection.length - 1]);
+                      setSelectedIds([]);
+                    }}
+                  />
+                </div>
+              )}
+              {streaming && !refining && (
+                <div className="st-card-wrap is-placeholder">
+                  <Header
+                    name={job.text}
+                    where={<h2 className="ui-title ts-card-title">{job.text}</h2>}
+                    about={progress || <p className="ui-note ts-busy">{busy}…</p>}
+                  >
+                    <button type="button" className="ui-btn is-filled ts-cancel" onClick={close}>
+                      Stop
+                    </button>
+                  </Header>
+                </div>
+              )}
+              {!active && !streaming && !selection.length && (
+                <p className="ui-note st-none">
+                  {undoNote
+                    ? undoNote
+                    : steps.length
+                      ? "Click a step, or its shape in the drawing, to open its tool here. Shift-click to select several and group them."
+                      : "The tool for each step opens here."}
+                </p>
+              )}
+            </aside>
+          </TopStrip.Provider>
           <span ref={tagRef} className="ui-tag st-part-tag" aria-hidden="true" />
         </div>
 
@@ -2093,7 +2445,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
             >
               <Icon d={DRAW_TOOLS[0].icon} />
             </button>
-            <input
+            <textarea
               ref={askBox}
               data-voice={listening ? voice : undefined}
               value={prompt}
@@ -2114,6 +2466,12 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
               }
               aria-label="Ask for a tool"
               readOnly={streaming || listening}
+              rows={1}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                e.currentTarget.form?.requestSubmit();
+              }}
             />
             <span className="st-keyhint" aria-hidden="true">
               <kbd>{voiceKey}</kbd> to talk
@@ -2148,9 +2506,13 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
             </button>
           </div>
           {/* Always one line tall, so hints don't move the canvas */}
-          <p className={failed && status ? "st-status is-error" : "st-status"} role="status">
+          <p
+            className={failed && status ? "st-status ui-fade-x is-error" : "st-status ui-fade-x"}
+            role="status"
+            onWheel={wheelAcross}
+          >
             {failed && status && <Icon d={ICONS.alert} size={14} />}
-            {status ||
+            {(!undoNote && status) ||
               (voice === "listening" ? (
                 "Take your time. Press Go when you're done, or Esc to drop it."
               ) : voice === "writing" && prompt ? (
@@ -2165,10 +2527,10 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
                   .join(" ")
               ) : !streaming && offered ? (
                 <>
-                  {offered.say}
+                  <span className="st-lead">{offered.say}</span>
                   <button
                     type="button"
-                    className="ui-btn is-small is-filled st-idea is-offer"
+                    className="ui-btn is-filled st-idea is-offer"
                     onClick={takeOffer}
                   >
                     {offered.act}
@@ -2176,12 +2538,13 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
                 </>
               ) : !streaming && !prompt && ideas.length > 0 ? (
                 <>
-                  {ideasFor?.question ?? "Next"}
+                  {undoNote && <span className="st-lead st-note">{undoNote}</span>}
+                  <span className="st-lead">{ideasFor?.question ?? "Next"}</span>
                   {ideas.map((idea) => (
                     <button
                       key={idea}
                       type="button"
-                      className="ui-btn is-small is-filled st-idea"
+                      className="ui-btn is-filled st-idea"
                       onClick={() => {
                         cancelVoice();
                         if (ideasFor?.question) ask(idea);

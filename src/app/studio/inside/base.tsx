@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 
+import { ColourField } from "@/lib/studio/colour-field";
 import { NumberField } from "@/lib/studio/number-field";
 import { Icon, ICONS } from "@/lib/studio/look";
 
@@ -18,40 +19,6 @@ const Specimen = ({ name, why, children }: { name: string; why: string; children
 );
 
 const COLOURS = ["#4b5660", "#7d8890", "#1d3f72", "#f2a516"];
-function BodyColour({ value, set }: { value: string; set: (colour: string) => void }) {
-  return (
-    <>
-      <span className="ui-label">Body colour</span>
-      <div
-        className="ui-swatches"
-        role="radiogroup"
-        aria-label="Body colour"
-        onKeyDown={(e) => {
-          const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-          if (!step) return;
-          e.preventDefault();
-          const i = (COLOURS.indexOf(value) + step + COLOURS.length) % COLOURS.length;
-          set(COLOURS[i]);
-          (e.currentTarget.children[i] as HTMLElement).focus();
-        }}
-      >
-        {COLOURS.map((c) => (
-          <button
-            key={c}
-            type="button"
-            role="radio"
-            aria-checked={c === value}
-            aria-label={c}
-            tabIndex={c === value ? 0 : -1}
-            className="ui-swatch"
-            style={{ background: c }}
-            onClick={() => set(c)}
-          />
-        ))}
-      </div>
-    </>
-  );
-}
 
 /** Everything the interface is made of, in the same classes the studio uses. */
 export function BaseSheet() {
@@ -104,7 +71,7 @@ export function BaseSheet() {
         why="A value sits in a well with its name, so the two read as one thing. Drag anywhere on it to change the number, or click to type."
       >
         <div className="in-narrow ui-group">
-          <NumberField label="Body size" glyph="circle" value={n} set={setN} min={0} max={1000} />
+          <NumberField label="Body size" glyph value={n} set={setN} min={0} max={1000} />
           <div className="ui-pair">
             <NumberField label="X" value={x} set={setX} />
             <NumberField label="Y" value={y} set={setY} />
@@ -121,7 +88,7 @@ export function BaseSheet() {
       </Specimen>
       <Specimen name="Colour" why="Square, because you press it. Round is kept for what you drag.">
         <div className="in-narrow ui-group">
-          <BodyColour value={colour} set={setColour} />
+          <ColourField label="Body colour" value={colour} colours={COLOURS} set={setColour} />
         </div>
       </Specimen>
       <Specimen name="Drawing tools" why="The same set wherever you can draw.">
@@ -146,19 +113,10 @@ export function BaseSheet() {
       >
         <div className="in-narrow ui-surface ui-stack">
           <div className="ui-group">
-            <NumberField label="Body size" glyph="circle" value={n} set={setN} min={0} max={1000} />
-            <NumberField
-              label="Teeth"
-              glyph="diamond"
-              value={teeth}
-              set={setTeeth}
-              min={3}
-              max={40}
-            />
+            <NumberField label="Body size" glyph value={n} set={setN} min={0} max={1000} />
+            <NumberField label="Teeth" glyph value={teeth} set={setTeeth} min={3} max={40} />
           </div>
-          <div className="ui-group">
-            <BodyColour value={colour} set={setColour} />
-          </div>
+          <ColourField label="Body colour" value={colour} colours={COLOURS} set={setColour} />
         </div>
       </Specimen>
     </>

@@ -1,14 +1,7 @@
 "use client";
 
-import { Glyph, KNOB } from "@/lib/studio/look";
+import { KNOB } from "@/lib/studio/look";
 import type { SampleTool } from "@/lib/studio/samples";
-
-/** The kind of knob a sample leads with: a diamond slides, a circle turns or sizes. */
-const glyphOf = (program: string) =>
-  /^\s*\w+\s*=\s*(Point|Points|Length|Width)Handle\(/m.test(program) &&
-  !/(Radius|Angle|Count)Handle\(/.test(program)
-    ? "diamond"
-    : "circle";
 
 /** What the empty canvas says, with a few requests to start from. */
 export function Welcome({
@@ -48,9 +41,8 @@ export function Welcome({
               key={sample.prompt}
               type="button"
               className="ui-btn"
-              onClick={() => onAsk(sample.prompt)}
+              onClick={() => onAsk(sample.asks ?? sample.prompt)}
             >
-              <Glyph shape={glyphOf(sample.program)} />
               {sample.prompt}
             </button>
           ))}

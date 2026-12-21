@@ -94,7 +94,10 @@ export const isHalf = (pts: Pt[], { across, at }: FoldLine) =>
   [pts[0], pts[pts.length - 1]].every((p) => Math.abs(p[across ? 1 : 0] - at) < 0.5);
 /** Half an outline joined to its mirror image as one closed outline: a tip where it meets the fold steeply, one flat run where it meets it square on. */
 export function joinMirrored(listed: Pt[], smooth: boolean, { across, at }: FoldLine): Pt[] {
-  let half = listed;
+  // The same point twice in a row is one point.
+  let half = listed.filter(
+    (p, i) => !i || Math.hypot(p[0] - listed[i - 1][0], p[1] - listed[i - 1][1]) > 0.5,
+  );
   // A last side along the fold draws nothing: the rest was listed from the wrong end, so turn it round.
   if (half.length > 3 && Math.abs(half[half.length - 2][across ? 1 : 0] - at) < 0.5) {
     const turn = ([x, y, dx, dy, bx = dx, by = dy]: Pt) =>

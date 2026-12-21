@@ -72,19 +72,21 @@ function commas(list: string) {
 }
 /** Top-level arguments of the call starting at `from`: "Circle(1, [2, 3])" -> ["1", "[2, 3]"]. */
 export function argsOf(text: string, from = 0) {
-  const rest = text.slice(from),
-    open = rest.indexOf("(");
+  return commas(text.slice(text.indexOf("(", from) + 1, callEnd(text, from)));
+}
+/** Where the bracket that closes the call at `from` stands. */
+export function callEnd(text: string, from = 0) {
   let depth = 0,
-    end = rest.length;
-  scan(rest, (c, i, quoted) => {
+    end = text.length;
+  scan(text.slice(from), (c, i, quoted) => {
     if (quoted) return;
     if (c === "(") depth++;
     else if (c === ")" && !--depth) {
-      end = i;
+      end = from + i;
       return true;
     }
   });
-  return commas(rest.slice(open + 1, end));
+  return end;
 }
 /** The items of a list, written in place or under a name of its own. Null when it is neither. */
 function itemsOf(list: string | undefined, by: Map<string, string>, hops = 4): string[] | null {
@@ -156,6 +158,20 @@ export const piecesOf = (program: string) =>
 /** Who drew what: the pieces drawn by hand, written by code alone. A reply can't add to it; see keepDrawn. */
 export const LEDGER = "drawnByHand";
 const BOUND: Record<string, number> = { PointHandle: 2, FollowTime: 3 };
+/** Everything a statement draws, with what it names written out after it. */
+function reachOf(by: Map<string, string>, from: string) {
+  const seen = new Set<string>();
+  const walk = (text: string): string =>
+    text +
+    (text.replace(STRINGS, "").match(/\$?\w+/g) ?? [])
+      .map((w) => {
+        if (seen.has(w) || !by.has(w)) return "";
+        seen.add(w);
+        return `\n${walk(by.get(w)!)}`;
+      })
+      .join("");
+  return walk(from);
+}
 /** For each handle and panel control: the pieces it changes, by name, as the pieces list has them. `bound` is false for one with nothing to write to. */
 function reaches({ by, shapes, handles, panel }: NonNullable<ReturnType<typeof toolLists>>) {
   const reach = (item: string) => {
@@ -216,17 +232,15 @@ export function controlPieces(program: string) {
   };
 }
 type Assumption = {
-  /** The statement or call, as the list has it. */
-  item: string;
-  says: string;
+  /** The call, as it stands in the list or its own statement. */
+  text: string;
+  /** The $variable that holds the choice. */
   name: string;
-  /** What the model chose. */
-  value: unknown;
-  /** Other ways to have it, for a choice no control holds, like numerals or bars. Picking one asks for it. */
-  ways?: string[];
-  /** Where the controls that change it stand in their lists: more than one when each style brings its own. */
-  handles: number[];
-  panel: number[];
+  /** What it can be. The one that matches the value now is lit, and none is while it has another value. */
+  ways: { label: string; value: unknown }[];
+  /** The tool draws each way as shapes of its own, so one of them always has to be chosen. */
+  form: boolean;
+  /** The pieces that read it. */
   pieces: number[];
 };
 const literal = (text: string | undefined): unknown => {
@@ -236,68 +250,124 @@ const literal = (text: string | undefined): unknown => {
     return undefined;
   }
 };
-/** What the model says it chose for the person. Only what they can act on stands: one $variable, holding a plain value, that a live control changes, or a reading of the request with other ways to take it. */
+/** A value as it is now: what the person set, or else what the program starts at. */
+const held = (state: Record<string, unknown> | undefined, name: string) => {
+  const v = state?.[name];
+  return v && typeof v === "object" && "value" in v ? v.value : v;
+};
+/** The program with each value the person set as the one it starts at. */
+export const atValues = (program: string, state: Record<string, unknown>) =>
+  statements(program).some((s) => s.name.startsWith("$") && held(state, s.name) !== undefined)
+    ? write(
+        statements(program).map((s) => {
+          const v = s.name.startsWith("$") ? held(state, s.name) : undefined;
+          return v === undefined ? s : { ...s, text: JSON.stringify(v) };
+        }),
+      )
+    : program;
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** Whether each `$name == "way"` or `$name != "way"` in the text lets a way through. */
+const lets = (text: string, name: string, way: unknown) =>
+  [...text.matchAll(/(\$\w+)\s*([=!])=\s*("(?:[^"\\]|\\.)*")/g)].some(
+    (m) => m[1] === name && (literal(m[3]) === way) === (m[2] === "="),
+  );
+const rowText = ({ name, form, ways }: Pick<Assumption, "name" | "form" | "ways">) =>
+  `${form ? "Forms" : "Assumed"}(${name}, ${JSON.stringify(form ? ways.map((w) => w.value) : ways)})`;
+/** The row as it comes back from a change, with each option where it was. A value can always be gone back to; a form only while it is drawn. */
+function sameRow(was: Assumption, now: Assumption): Assumption {
+  const has = (all: Assumption, w: { value: unknown }) =>
+      all.ways.some((o) => same(o.value, w.value)),
+    ways = [
+      ...was.ways.filter((w) => !now.form || has(now, w)),
+      ...now.ways.filter((w) => !has(was, w) && !was.ways.some((o) => o.label === w.label)),
+    ].slice(0, 4);
+  return same(ways, now.ways) ? now : { ...now, ways, text: rowText({ ...now, ways }) };
+}
+/** What the model chose for the person, with the other ways to have it. Only what works stands: 2 to 4 values for one $variable the shapes read, and for a form, each of them drawn. */
 export function assumptions(program: string): Assumption[] {
   const lists = toolLists(program);
   if (!lists?.assumed.length) return [];
-  const { handles, panel } = reaches(lists),
-    options = new Set<string>();
-  // Picking an option is the person's own choice, so nothing an option sets is assumed.
-  for (const { text } of lists.all)
-    for (const o of text.matchAll(/\bOption\(/g))
-      for (const m of (argsOf(text, o.index)[1] ?? "")
-        .replace(/(["'])(\$?\w+)\1\s*:/g, "$2:")
-        .replace(STRINGS, "")
-        .matchAll(/\$?(\w+)\s*:/g))
-        options.add(`$${m[1]}`);
-  const found: Assumption[] = [];
+  const drawn = lists.shapes.map((sh) => reachOf(lists.by, sh)),
+    found: Assumption[] = [];
   for (const item of lists.assumed) {
     const text = lists.by.get(item) ?? item,
-      [words, name] = text.startsWith("Assumed(") ? argsOf(text) : [];
-    const says = literal(words),
-      ways = literal(name),
-      value = literal(lists.by.get(name)),
-      does = (c: { writes: string[]; changes: number[] }) =>
-        c.writes.includes(name) && c.changes.length > 0;
-    if (typeof says !== "string" || !says.trim() || says.length > 40) continue;
-    if (Array.isArray(ways)) {
-      const pieces = lists.shapes.map((_, i) => i);
-      if (
-        ways.length &&
-        ways.length <= 3 &&
-        ways.every((w) => typeof w === "string" && w.trim() && w.length <= 40) &&
-        !found.some((f) => f.name === says)
-      )
-        found.push({
-          item,
-          says: says.trim(),
-          name: says,
-          value: ways,
-          ways,
-          handles: [],
-          panel: [],
-          pieces,
-        });
+      form = text.startsWith("Forms(");
+    if (!form && !text.startsWith("Assumed(")) continue;
+    const [name = "", list = ""] = argsOf(text),
+      now = literal(lists.by.get(name)),
+      // {value: 12, label: "12 teeth"} is JSON once its keys are quoted
+      given = literal(
+        (lists.by.get(list) ?? list).replace(
+          /("(?:[^"\\]|\\.)*")|(\w+)(?=\s*:)/g,
+          (_, string, key) => string ?? `"${key}"`,
+        ),
+      );
+    if (!name.startsWith("$") || !Array.isArray(given) || found.some((f) => f.name === name))
       continue;
-    }
+    const ways = given
+      .map((w) => (form ? { label: w, value: w } : { label: w?.label, value: w?.value }))
+      .filter(({ label, value }, i, all) => {
+        const said = typeof label === "string" && label.match(/\d+(?:\.\d+)?/g);
+        return (
+          typeof label === "string" &&
+          !!label.trim() &&
+          label.length <= 40 &&
+          typeof value === typeof now &&
+          typeof value !== "object" &&
+          !all.slice(0, i).some((o) => same(o.value, value) || o.label === label) &&
+          (form
+            ? drawn.some((d) => lets(d, name, value))
+            : typeof value !== "number" || !said || said.some((n) => Number(n) === value)) // "12 teeth" that sets 16
+        );
+      });
+    const reads = new RegExp(`\\${name}\\b`),
+      pieces = drawn.flatMap((d, i) => (reads.test(d.replace(STRINGS, "")) ? [i] : []));
     if (
-      !/^\$\w+$/.test(name ?? "") ||
-      value === undefined ||
-      options.has(name) ||
-      found.some((f) => f.name === name)
+      ways.length > 1 &&
+      ways.length <= 4 &&
+      pieces.length &&
+      (!form || ways.some((w) => w.value === now))
     )
-      continue;
-    const at = {
-        handles: handles.flatMap((c, i) => (does(c) ? [i] : [])),
-        panel: panel.flatMap((c, i) => (does(c) ? [i] : [])),
-      },
-      by = handles[at.handles[0]] ?? panel[at.panel[0]],
-      said = says.match(/\d+(?:\.\d+)?/g);
-    if (!by || (typeof value === "number" && said && !said.some((n) => Number(n) === value)))
-      continue; // "12 teeth" while it draws 16
-    found.push({ item, says: says.trim(), name, value, ...at, pieces: by.changes });
+      found.push({
+        text: ways.length === given.length ? text : rowText({ name, form, ways }),
+        name,
+        ways,
+        form,
+        pieces,
+      });
   }
   return found.slice(0, 3);
+}
+/** The pieces that show, at the values the tool has now. */
+export function piecesNow(program: string, state: Record<string, unknown>) {
+  const by = new Map(statements(program).map((s) => [s.name, s.text]));
+  return piecesOf(program).filter((sh) => {
+    const gate = by.get(sh)?.match(/^Show\(\s*(\$\w+)\s*[=!]=\s*"(?:[^"\\]|\\.)*"\s*,/);
+    return !gate || lets(gate[0], gate[1], held(state, gate[1]) ?? literal(by.get(gate[1])));
+  });
+}
+/** A tool with every form it drew in its shapes: the model sometimes writes one and leaves it off the list. */
+export function withEveryForm(program: string) {
+  const lists = toolLists(program),
+    switches = lists?.assumed.map((i) => lists.by.get(i) ?? i).find((t) => t.startsWith("Forms("));
+  if (!lists || !switches) return program;
+  const gate = `Show(${argsOf(switches)[0]} `,
+    used = usedFrom(lists.all);
+  const left = lists.all.filter(
+    (s) =>
+      !used.has(s.name) &&
+      s.text.startsWith(gate) &&
+      !/\b(?:\w+Handle|Slider|SegmentedControl|Swatches|TextField|FollowTime)\(/.test(
+        reachOf(lists.by, s.text),
+      ),
+  );
+  const last = lists.shapes.findLastIndex((sh) => (lists.by.get(sh) ?? sh).startsWith(gate));
+  return left.length
+    ? withLists(lists, {
+        ...lists,
+        shapes: lists.shapes.toSpliced(last + 1, 0, ...left.map((s) => s.name)),
+      })
+    : program;
 }
 const wordsOf = (text: string) =>
   text
@@ -311,62 +381,64 @@ const wordsOf = (text: string) =>
         .replace(/^center$/, "centre")
         .replace(/^color$/, "colour"),
     ) ?? [];
-/** The program with only the assumptions that stand. One said in the words of the request was asked for, not assumed. After a change, one the person has already dealt with, by hand or by asking, is theirs and does not come back. */
-export function withSoundAssumptions(
-  program: string,
-  before?: { program: string; state: Record<string, unknown> },
-  request = "",
-) {
+/** The program with only the assumptions that stand. What the request said was asked for, not assumed. Once a tool has one, it stays through every change, so the person can always go back. */
+export function withSoundAssumptions(program: string, before?: { program: string }, request = "") {
   const lists = toolLists(program);
-  if (!lists?.args[6]) return program;
-  const was = before && new Map(statements(before.program).map((s) => [s.name, s.text])),
-    open = before && assumptions(before.program);
-  const held = (name: string) => {
-    const v = before?.state[name];
-    return v && typeof v === "object" && "value" in v ? (v as { value: unknown }).value : v;
+  if (!lists) return program;
+  const found = assumptions(program),
+    had = before ? assumptions(before.program) : [];
+  if (!lists.args[6] && !had.length) return program;
+  const old = new Set(before && statements(before.program).map((s) => s.name)),
+    asked = new Set(wordsOf(request)),
+    named = (w: { label: string }) => wordsOf(w.label).every((x) => asked.has(x));
+  const withThese = (texts: string[]) => {
+    // Only its own lines go: what it wrongly lists may be a value or a shape the tool needs.
+    const own = (s: Statement) =>
+      (s.name === lists.args[6] &&
+        s.text.startsWith("[") &&
+        !lists.args.slice(0, 6).includes(s.name) &&
+        !lists.all.some(
+          (o) =>
+            o !== s &&
+            o !== lists.tool &&
+            o.text
+              .replace(STRINGS, "")
+              .match(/\$?\w+/g)
+              ?.includes(s.name),
+        )) ||
+      (/^(?:Assumed|Forms)\(/.test(s.text) && lists.assumed.includes(s.name));
+    const args = lists.args.slice(0, 6);
+    while (texts.length && args.length < 6) args.push("null");
+    return withLists(
+      {
+        ...lists,
+        all: lists.all.filter((s) => !own(s)),
+        args: texts.length ? [...args, `[${texts.join(", ")}]`] : args,
+      },
+      lists,
+    );
   };
-  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-  const asked = new Set(wordsOf(request));
-  const keep = assumptions(program)
-    .filter(
-      (a) =>
-        !wordsOf(a.says).every((w) => asked.has(w)) &&
-        (a.ways
-          ? !open || open.some((o) => o.name === a.name)
-          : !was?.has(a.name) ||
-            open?.some(
-              (o) =>
-                o.name === a.name &&
-                same(o.value, a.value) &&
-                same(held(a.name) ?? o.value, o.value),
-            )),
-    )
-    .map((a) => a.item);
-  if (keep.length && same(keep, lists.assumed)) return program;
-  // Only its own lines go: what it wrongly lists may be a value or a shape the tool needs.
-  const gone = (s: Statement) =>
-    (s.name === lists.args[6] &&
-      s.text.startsWith("[") &&
-      !lists.args.slice(0, 6).includes(s.name) &&
-      !lists.all.some(
-        (o) =>
-          o !== s &&
-          o !== lists.tool &&
-          o.text
-            .replace(STRINGS, "")
-            .match(/\$?\w+/g)
-            ?.includes(s.name),
-      )) ||
-    (s.text.startsWith("Assumed(") && lists.assumed.includes(s.name) && !keep.includes(s.name));
-  return withLists(
-    {
-      ...lists,
-      all: lists.all.filter((s) => !gone(s)),
-      args: keep.length ? lists.args.with(6, `[${keep.join(", ")}]`) : lists.args.slice(0, 6),
-    },
-    lists,
-  );
+  const keep = [
+    ...had.flatMap((h) => {
+      const now = found.find((a) => a.name === h.name);
+      return now ? sameRow(h, now) : assumptions(withThese([h.text]));
+    }),
+    ...found.filter((a) => {
+      const start = a.ways.find((w) => same(w.value, literal(lists.by.get(a.name))));
+      return (
+        !had.some((h) => h.name === a.name) &&
+        !old.has(a.name) &&
+        !!start &&
+        // "round or square" still asks for both
+        !(named(start) && !a.ways.some((w) => w !== start && named(w)))
+      );
+    }),
+  ]
+    .slice(0, 3)
+    .map((a) => a.text);
+  return keep.length && same(keep, lists.assumed) ? program : withThese(keep);
 }
+
 /** What a control is called on the card: its last words that are not a colour. */
 const labelOf = (text: string) =>
   [...text.matchAll(STRINGS)]
@@ -469,7 +541,11 @@ export function piecesInIdeas(program: string, ideas: string[]) {
           .match(/[a-z]+/gi)
           ?.map(one) ?? [],
     );
-  return piecesOf(program).flatMap((name, i) => {
+  const pieces = piecesOf(program),
+    form = assumptions(program).find((a) => a.form),
+    forms = form?.pieces.map((i) => toolLists(program)?.shapes[i]); // versions of this part, not parts of their own
+  return pieces.flatMap((name, i) => {
+    if (forms?.includes(name)) return [];
     const words = name
       .replace(/\d+$/, "")
       .replace(/([a-z])([A-Z])/g, "$1 $2")
@@ -503,6 +579,36 @@ export function withoutOffered(program: string, ideas: string[]) {
       ),
     ),
   );
+}
+
+/** A length knob on the tip of something an angle knob turns about the same centre: `turns` is that knob's $variable. */
+export type Tip = { length: string; angle: string; turns: string; snap: number; name?: string };
+export function tips(program: string): Tip[] {
+  const calls = statements(program).map(({ name, text }) => ({
+    name,
+    kind: text.match(/^(Angle|Length)Handle\(/)?.[1],
+    args: argsOf(text),
+  }));
+  return calls.flatMap(({ name: angle, kind, args: [turns, cx, cy, , says, snap] }) => {
+    if (kind !== "Angle" || !/^\$\w+$/.test(turns)) return [];
+    const reach = calls.find(
+      (l) => l.kind === "Length" && l.args[1] === cx && l.args[2] === cy && l.args[3] === turns,
+    );
+    if (!reach) return [];
+    // "Hour hand angle" and "Hour hand length" are both about the hour hand.
+    const [a, b] = [says, reach.args[4]].map((t) => (t ?? "").replace(/^"|"$/g, "").split(" "));
+    const parts = a.findIndex((word, i) => word !== b[i]),
+      same = parts < 0 ? a : a.slice(0, parts);
+    return [
+      {
+        length: reach.name,
+        angle,
+        turns,
+        snap: Number(snap) || 0,
+        name: same.join(" ") || undefined,
+      },
+    ];
+  });
 }
 
 /** A background belongs behind what is already drawn. */

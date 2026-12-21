@@ -53,7 +53,9 @@ export const ICONS = {
     "M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2",
   ],
   swap: ["M8 3 4 7l4 4", "M4 7h16", "m16 21 4-4-4-4", "M20 17H4"],
+  plus: ["M12 5v14", "M5 12h14"],
   close: ["M18 6 6 18", "m6 6 12 12"],
+  show: ["M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12Z", "M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6"],
   hide: [
     "M10.6 5.1A10 10 0 0 1 22 12a13 13 0 0 1-1.7 2.7",
     "M6.6 6.6A13 13 0 0 0 2 12s3 7 10 7a9.7 9.7 0 0 0 5.4-1.6",
@@ -98,15 +100,11 @@ export function Icon({ d, size = 18 }: { d: string | readonly string[]; size?: n
   );
 }
 
-/** The two knob shapes as small marks: a circle turns or sizes, a diamond moves or stretches. */
-export function Glyph({ shape }: { shape: "circle" | "diamond" }) {
+/** A knob as a small mark, beside the values that have one on the drawing. */
+export function Glyph() {
   return (
     <svg className="ts-glyph" viewBox="0 0 10 10" width="10" height="10" aria-hidden="true">
-      {shape === "circle" ? (
-        <circle cx="5" cy="5" r="3.5" />
-      ) : (
-        <rect x="2.5" y="2.5" width="5" height="5" transform="rotate(45 5 5)" />
-      )}
+      <circle cx="5" cy="5" r="3" />
     </svg>
   );
 }

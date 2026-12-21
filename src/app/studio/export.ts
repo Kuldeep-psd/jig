@@ -3,6 +3,7 @@ import { bounds, type CanvasSize } from "@/lib/studio/geometry";
 /** A copy of the drawing without what makes its steps clickable in the studio. */
 export function plainCopy(art: SVGGElement) {
   const copy = art.cloneNode(true) as SVGGElement;
+  for (const el of copy.querySelectorAll('[data-layer][display="none"]')) el.remove(); // hidden steps
   for (const el of copy.querySelectorAll("[data-layer]"))
     for (const name of ["tabindex", "role", "aria-label", "class"]) el.removeAttribute(name);
   return copy;

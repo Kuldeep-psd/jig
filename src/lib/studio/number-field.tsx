@@ -12,7 +12,7 @@ type Props = {
   min?: number;
   max?: number;
   step?: number;
-  glyph?: "circle" | "diamond";
+  glyph?: boolean;
   link?: string;
   name?: string;
   /** Only the number it is left on counts, not each on the way to it: those come with live. */
@@ -59,7 +59,7 @@ export function NumberField({
   return (
     <label className="ui-field is-scrub ts-num" data-knob={link} {...scrub}>
       <span>
-        {glyph && <Glyph shape={glyph} />}
+        {glyph && <Glyph />}
         <span>{label}</span>
       </span>
       <input

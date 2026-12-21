@@ -39,7 +39,7 @@ const FACE: Partial<Record<PipMode, Face>> = {
 };
 const toneOf = (m: PipMode) =>
   m === "asleep" ? "asleep" : m === "listening" || m === "tour" ? "lit" : "ink";
-const AT_BAR = new Set<PipMode>(["asleep", "awake", "listening", "writing", "stopped"]);
+const AT_BAR = new Set<PipMode>(["asleep", "awake", "listening", "writing", "stopped", "oops"]);
 const HELD: Partial<Record<PipMode, number>> = { done: 1200, stopped: 360, oops: 1600 }; // then back to the bar
 const DWELL = 300,
   MAKING = new Set<PipMode>(["wait", "card", "draw"]);
@@ -203,7 +203,9 @@ export function Pip({
     const timers: ReturnType<typeof setTimeout>[] = [];
     let ended = false,
       start = 0;
-    const knobs = () => [...document.querySelectorAll<SVGGElement>(".st-handles .ts-knob")];
+    const knobs = (which = ".ts-knob") => [
+      ...document.querySelectorAll<SVGGElement>(`.st-handles ${which}`),
+    ];
     const end = () => {
       if (ended) return;
       ended = true;
@@ -219,7 +221,7 @@ export function Pip({
     };
     // A frame later: the new tool fills in its values after its first render, which puts the knobs where they belong.
     start = requestAnimationFrame(() => {
-      const left = knobs().map((k) => ({ k, pt: centre(k) })),
+      const left = knobs(".ts-knob:not([data-waits])").map((k) => ({ k, pt: centre(k) })),
         order: typeof left = [];
       let from = goal.current.now?.pt ?? left[0]?.pt;
       while (from && left.length && order.length < 6) {
@@ -335,7 +337,7 @@ export function Pip({
         box: DOMRect | undefined;
       const g = goal.current;
       if (AT_BAR.has(m) && bar) {
-        const B: Pt = [bar.left + 30, bar.top - 2]; // low enough to stay off the canvas above
+        const B: Pt = [bar.left + 30, bar.top - (innerWidth < 900 ? 2 : 8)]; // clear of the canvas above and the words below
         const off: Pt =
           m === "asleep"
             ? [18, 4]
@@ -345,7 +347,9 @@ export function Pip({
                 ? [23 + (still ? 0 : 14 * Math.sin(now / 190)), 7]
                 : m === "stopped"
                   ? [22, 0]
-                  : [22, -22];
+                  : m === "oops"
+                    ? [20, 8] // limp
+                    : [22, -22];
         bodyTo = rel(B);
         handTo = rel([B[0] + off[0] * U, B[1] + off[1] * U]);
       } else if (m === "wait" && field) {
@@ -375,7 +379,6 @@ export function Pip({
         if (o) handTo = rel([o.right, o.top]);
       } else if (m === "canvas" && canvas) handTo = rel([canvas.right, canvas.bottom]);
       else if (m === "tour" && g.knob) handTo = rel(g.knob.pt);
-      else if (m === "oops") handTo = [s.b[0] - 24 * U, s.b[1] + 6 * U]; // limp, and off the words in the prompt
       if (!MAKING.has(m)) {
         g.now = undefined;
         g.queue.length = 0;
@@ -389,10 +392,7 @@ export function Pip({
         const dx = handTo[0] - c[0],
           dy = handTo[1] - c[1],
           d = Math.hypot(dx, dy) || 1;
-        bodyTo =
-          m === "oops" || m === "done"
-            ? s.b
-            : [handTo[0] + (dx / d) * 38, handTo[1] + (dy / d) * 38];
+        bodyTo = m === "done" ? s.b : [handTo[0] + (dx / d) * 38, handTo[1] + (dy / d) * 38];
         if (m === "card") bodyTo = [handTo[0] - 34, handTo[1] + 10];
       }
       if (!s.ready) {
@@ -493,7 +493,7 @@ export function Pip({
   }, [at]);
 
   const face = FACE[mode] ?? "open",
-    words = AT_BAR.has(mode) ? "" : say;
+    words = AT_BAR.has(mode) || mode === "card" ? "" : say; // the strip above the canvas says it
   return (
     <div ref={root} className="st-pip" data-mode={mode} data-tone={toneOf(mode)} aria-hidden="true">
       <svg>
@@ -541,11 +541,7 @@ export function Pip({
           />
         </g>
       </svg>
-      <span
-        ref={tag}
-        className={mode === "oops" ? "st-pip-tag is-error" : "st-pip-tag"}
-        data-on={words ? "" : undefined}
-      >
+      <span ref={tag} className="st-pip-tag" data-on={words ? "" : undefined}>
         {words}
       </span>
     </div>

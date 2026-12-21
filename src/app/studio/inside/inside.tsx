@@ -478,7 +478,7 @@ const ABILITIES: [string, string][] = [
   ["Export", "Saves the drawing as an SVG file."],
 ];
 const LIMITS = [
-  "The drawing lives in the open tab: reloading the page loses it.",
+  "The drawing lives in the open tab: it survives a reload, but closing the tab loses it.",
   "One request can change the shape of one step. Colours, values, position and order can change on many at once.",
   "Fills are flat colours: no gradients or pictures.",
   "It can't open existing SVG files or images.",
@@ -488,6 +488,7 @@ const KEYS: [string, string][] = [
   ...DRAW_TOOLS.map((t): [string, string] => [t.key, t.label]),
   ["Enter", "Finish a path, or place a shape in the middle"],
   ["Esc", "Put down the drawing tool, close the open step, or clear the selection"],
+  ["⌘G", "Group the selection. ⇧⌘G takes the group apart"],
   ["Delete", "Delete the open step or the selection"],
   ["⌘Z", "Undo"],
   ["⇧⌘Z", "Redo"],

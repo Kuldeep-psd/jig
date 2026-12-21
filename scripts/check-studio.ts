@@ -7,6 +7,7 @@ import {
   type ElementNode,
 } from "@openuidev/lang-core";
 
+import { isDeepStrictEqual } from "node:util";
 import openuiSpec from "../src/generated/spec.json";
 import spec from "../src/generated/studio-spec.json";
 import {
@@ -30,6 +31,16 @@ import {
   type Pt,
 } from "../src/lib/studio/geometry";
 import {
+  grouped,
+  regrouped,
+  nudged,
+  ownGroups,
+  placed,
+  spotFor,
+  ungrouped,
+  type Group,
+} from "../src/lib/studio/groups";
+import {
   addToTool,
   assumptions,
   controlPieces,
@@ -45,9 +56,14 @@ import {
   withoutDeadControls,
   withoutPieces,
   withSoundAssumptions,
+  withEveryForm,
+  withoutOffered,
+  piecesNow,
   type HandShape,
+  tips,
 } from "../src/lib/studio/program";
-import { programIn, progressOf } from "../src/lib/studio/reply";
+import { namePlace, pullCursor, waiting } from "../src/lib/studio/knobs";
+import { aimOf, asSent, carryOver, programIn, progressOf } from "../src/lib/studio/reply";
 import { SAMPLE_TOOLS, sampleFor } from "../src/lib/studio/samples";
 
 let passed = 0,
@@ -58,6 +74,8 @@ const check = (name: string, found: unknown[]) => {
   failed++;
   console.error(`FAIL ${name}\n     ${JSON.stringify(found)}`);
 };
+const same = (got: unknown, want: unknown) =>
+  JSON.stringify(got) === JSON.stringify(want) ? [] : [got];
 
 const parser = createParser(spec.schema, spec.root);
 /** The Tool or Compare in a reply. */
@@ -72,7 +90,7 @@ for (const t of SAMPLE_TOOLS) {
   check(`sample: ${t.prompt}`, problems(t.program));
   check(
     `"${t.prompt}" finds its own sample`,
-    sampleFor(t.prompt) === t ? [] : [sampleFor(t.prompt)?.prompt],
+    [t.prompt, t.asks ?? t.prompt].filter((q) => sampleFor(q) !== t),
   );
 }
 for (const text of ["a snowman", "a handbag", "a barn", "a surface"])
@@ -414,7 +432,7 @@ check(
   }
 }
 
-// ---------- Assumptions: only what code can check stands, and what the person has dealt with does not come back ----------
+// ---------- Assumptions: each is a row of options that works, and it stays ----------
 for (const t of SAMPLE_TOOLS.filter((t) => t.program.includes("Assumed(")))
   check(
     `assumptions stand in ${t.prompt}`,
@@ -423,32 +441,44 @@ for (const t of SAMPLE_TOOLS.filter((t) => t.program.includes("Assumed(")))
       ? []
       : [assumptions(t.program)],
   );
-const gear = (assumed: string, teeth = 12) =>
-  `root = Reply(t)\nt = Tool("Gear", "h", [body, hole], [count, bore], [tint], "Add", ${assumed})\n$n = ${teeth}\n$bore = 60\n$c = "#444"\n$loose = 4\nbody = Radial($n, 500, 500, [Rect(480, 200, 40, 80, 0, $c)])\nhole = Circle(500, 500, $bore, "#fff")\ncount = CountHandle($n, 500, 500, 340, 6, 24, "Teeth")\nbore = RadiusHandle($bore, 500, 500, "Hole")\ntint = Swatches($c, ["#444"], "Colour")`;
+const row = (name: string, ways: Record<string, unknown>) =>
+  `Assumed(${name}, [${Object.entries(ways)
+    .map(([label, value]) => `{value: ${JSON.stringify(value)}, label: "${label}"}`)
+    .join(", ")}])`;
+const teeth = row("$n", { "12 teeth": 12, "8 teeth": 8, "24 teeth": 24 }),
+  colour = row("$c", { Dark: "#444", Light: "#ccc" });
+const gear = (assumed: string, n = 12) =>
+  `root = Reply(t)\nt = Tool("Gear", "h", [body, hole], [count, bore], [tint], "Add", ${assumed})\n$n = ${n}\n$bore = 60\n$c = "#444"\n$loose = 4\nbody = Radial($n, 500, 500, [Rect(480, 200, 40, 80, 0, $c)])\nhole = Circle(500, 500, $bore, "#fff")\ncount = CountHandle($n, 500, 500, 340, 6, 24, "Teeth")\nbore = RadiusHandle($bore, 500, 500, "Hole")\ntint = Swatches($c, ["#444"], "Colour")`;
 const standing = (program: string) =>
   assumptions(program)
-    .map((a) => a.says)
+    .map((a) => a.ways.map((w) => w.label).join("/"))
     .join("|");
+const TEETH = "12 teeth/8 teeth/24 teeth",
+  BOTH = `${TEETH}|Dark/Light`;
 check(
-  "an assumption knows its control and its part",
-  JSON.stringify(
-    assumptions(gear('[Assumed("12 teeth", $n), Assumed("Dark grey", $c)]')).map((a) => [
-      a.handles,
-      a.panel,
-      a.pieces,
-      a.value,
-    ]),
-  ) === '[[[0],[],[0],12],[[],[0],[0],"#444"]]'
+  "an assumption knows its value and its part",
+  same(
+    assumptions(gear(`[${teeth}, ${colour}]`)).map((a) => [a.name, a.pieces, a.ways[1]]),
+    [
+      ["$n", [0], { label: "8 teeth", value: 8 }],
+      ["$c", [0], { label: "Light", value: "#ccc" }],
+    ],
+  )
     ? []
-    : [assumptions(gear('[Assumed("12 teeth", $n), Assumed("Dark grey", $c)]'))],
+    : [assumptions(gear(`[${teeth}, ${colour}]`))],
 );
 for (const [name, assumed] of [
-  ["a value no control changes", '[Assumed("Loose", $loose)]'],
-  ["a plain value", '[Assumed("12 teeth", 12)]'],
-  ["an undeclared value", '[Assumed("Big", $size)]'],
-  ["a number that is not what it draws", '[Assumed("16 teeth", $n)]'],
+  ["a value no shape reads", `[${row("$loose", { Loose: 4, Tight: 1 })}]`],
+  ["a plain value", `[${row("12", { "12 teeth": 12, "8 teeth": 8 })}]`],
+  ["an undeclared value", `[${row("$size", { Big: 9, Small: 1 })}]`],
+  ["one with nothing to weigh it against", `[${row("$n", { "12 teeth": 12 })}]`],
+  ["the same value twice", `[${row("$n", { Many: 12, Lots: 12 })}]`],
+  ["numbers that are not what they set", `[${row("$n", { "12 teeth": 12, "16 teeth": 8 })}]`],
+  ["words for a number", `[${row("$n", { Many: 12, Few: "8" })}]`],
+  ["one it doesn't start on", `[${row("$n", { Few: 6, Many: 20 })}]`],
+  ["the old way of writing it", '[Assumed("12 teeth", $n)]'],
   ["something else", '[$n, "words"]'],
-  ["an empty one", '[Assumed("", $n)]'],
+  ["an empty one", `[${row("$n", { "": 12, " ": 8 })}]`],
   ["a bare value", "$n"],
   ["a shape", "body"],
   ["shapes", "[body, hole]"],
@@ -462,87 +492,144 @@ for (const [name, assumed] of [
   );
 }
 {
-  const read = gear('[Assumed("Spur gear", ["Star", "Cog with spokes"]), Assumed("12 teeth", $n)]'),
-    before = { program: read, state: {} };
-  const left = (request = "", was?: typeof before) =>
-    standing(withSoundAssumptions(read, was, request));
+  const dial = (assumed: string, start = "Round", second = '== "Square"', list = "round, square") =>
+    `root = Reply(t)\nt = Tool("Dial", "h", [${list}], [size], [tint], "Add", ${assumed})\n$form = "${start}"\n$r = 300\n$c = "#444"\nround = Show($form == "Round", [Circle(500, 500, $r, $c)])\nbox = Rect(500 - $r, 500 - $r, 2 * $r, 2 * $r, 0, $c)\nsquare = Show($form ${second}, [box])\nsize = WidthHandle($r, 500, 500, 90, "Size")\ntint = Swatches($c, ["#444"], "Colour")`;
+  const forms = `[Forms($form, ["Round", "Square"]), ${colour}]`,
+    whole = "Round/Square|Dark/Light",
+    on = (v: string) => ({ $form: { value: v } });
   check(
-    "how the request was taken is an assumption, until they say",
-    left("a gear") === "Spur gear|12 teeth" &&
-      left("a spur gear") === "12 teeth" &&
-      left("make it red", before) === "Spur gear|12 teeth" &&
-      left("star instead of spur gear", before) === "12 teeth" &&
-      left("make it red", { program: gear("[]"), state: {} }) === ""
+    "forms the tool draws are a row",
+    assumptions(dial(forms))[0]?.form === true && standing(dial(forms)) === whole
+      ? problems(dial(forms))
+      : [assumptions(dial(forms))],
+  );
+  check(
+    "so are two forms where the second is every other value",
+    standing(dial(forms, "Round", '!= "Round"')) === whole ? [] : ["lost"],
+  );
+  for (const [name, program] of [
+    ["one it doesn't draw", dial(forms, "Round", '== "Boxy"')],
+    ["a start that isn't one of them", dial(forms, "Oval")],
+    ["only one", dial(`[Forms($form, ["Round"]), ${colour}]`)],
+    ["the same one twice", dial(`[Forms($form, ["Round", "Round"]), ${colour}]`)],
+  ])
+    check(
+      `forms with ${name} are not a row`,
+      standing(withSoundAssumptions(program)) === "Dark/Light" ? [] : [standing(program)],
+    );
+  check(
+    "a way that isn't drawn leaves the others",
+    withSoundAssumptions(dial(forms.replace('"Square"]', '"Square", "Star"]'))).includes(
+      'Forms($form, ["Round","Square"])',
+    )
       ? []
-      : [left("a gear"), left("a spur gear"), left("star instead of spur gear", before)],
+      : [withSoundAssumptions(dial(forms.replace('"Square"]', '"Square", "Star"]')))],
+  );
+  check(
+    "a form left off the shapes is put back",
+    withEveryForm(dial(forms, "Round", '== "Square"', "round")) === dial(forms) &&
+      withEveryForm(dial(forms)) === dial(forms)
+      ? []
+      : [withEveryForm(dial(forms, "Round", '== "Square"', "round"))],
+  );
+  for (const [request, want] of [
+    ["a dial", whole],
+    ["a round dial", "Dark/Light"],
+    ["a dial, round or square", whole],
+  ])
+    check(
+      `forms after "${request}"`,
+      standing(withSoundAssumptions(dial(forms), undefined, request)) === want ? [] : ["wrong"],
+    );
+  check(
+    "an idea that shares a word with a form doesn't take it out",
+    withoutOffered(dial(forms), ["a square around it"]) === dial(forms) ? [] : ["taken out"],
+  );
+  check(
+    "only the form that shows is a piece now",
+    same(piecesNow(dial(forms), {}), ["round"]) &&
+      same(piecesNow(dial(forms), on("Square")), ["square"])
+      ? []
+      : [piecesNow(dial(forms), on("Square"))],
+  );
+  // What they picked is what the model is shown, so its answer can say to keep it or to change it.
+  const sent = asSent(dial(forms), on("Square"));
+  check(
+    "a change starts from what they picked",
+    sent.program === dial(forms, "Square") &&
+      standing(withSoundAssumptions(sent.program, { program: dial(forms) }, "make it red")) ===
+        whole &&
+      same(carryOver(dial(forms), sent.program, on("Square")), on("Square")) &&
+      same(carryOver(dial(forms), dial(forms), on("Square")), {})
+      ? []
+      : [sent.program, carryOver(dial(forms), dial(forms), on("Square"))],
   );
 }
-for (const ways of ["[]", '[""]', '["a", "b", "c", "d"]', "[1]"])
-  check(
-    `a reading with ${ways} for other ways is not an assumption`,
-    standing(gear(`[Assumed("Spur gear", ${ways})]`)) === "" ? [] : ["stands"],
-  );
+{
+  const more = (names: string[]) =>
+    gear("[]").replace("[])", `[${names.map((n) => row(n, { One: 1, Two: 2 })).join(", ")}])`) +
+    names.map((n) => `\n${n} = 1`).join("") +
+    `\nextra = Circle(${names.join(" + ")}, 1, 1)`;
+  const next = more(["$p", "$q"]).replace("[body, hole]", "[body, hole, extra]"),
+    left = standing(
+      withSoundAssumptions(next, { program: gear(`[${teeth}, ${colour}]`) }, "give it a centre"),
+    );
+  check("three rows at most, the ones they had first", left === `${BOTH}|One/Two` ? [] : [left]);
+}
 check(
-  "at most three, each value once",
-  standing(
-    gear(
-      '[Assumed("12 teeth", $n), Assumed("Many teeth", $n), Assumed("Dark", $c), Assumed("Small hole", $bore)]',
-    ),
-  ) === "12 teeth|Dark|Small hole"
+  "each value once",
+  standing(gear(`[${teeth}, ${row("$n", { Many: 12, Few: 6 })}, ${colour}]`)) === BOTH
     ? []
-    : ["more"],
+    : ["twice"],
 );
 for (const [request, want] of [
   ["a dark gear with 12 teeth", ""],
-  ["a gear, 12 Teeth!", "Dark"],
-  ["12 gears", "12 teeth|Dark"],
-  ["a 12-tooth gear", "Dark"],
-  ["a gear", "12 teeth|Dark"],
+  ["a gear, 12 Teeth!", "Dark/Light"],
+  ["12 gears", BOTH],
+  ["a 12-tooth gear", "Dark/Light"],
+  ["a gear", BOTH],
 ]) {
-  const left = standing(
-    withSoundAssumptions(
-      gear('[Assumed("12 teeth", $n), Assumed("Dark", $c)]'),
-      undefined,
-      request,
-    ),
-  );
+  const left = standing(withSoundAssumptions(gear(`[${teeth}, ${colour}]`), undefined, request));
   check(`what "${request}" asked for is not assumed`, left === want ? [] : [left]);
 }
 check(
   "a named assumption leaves with its statement",
   /dull/.test(
     withSoundAssumptions(
-      gear("[a, dull]") + '\na = Assumed("12 teeth", $n)\ndull = Assumed("Loose", $loose)',
+      gear("[a, dull]") + `\na = ${teeth}\ndull = ${row("$loose", { Loose: 4, Tight: 1 })}`,
     ),
   )
     ? ["left behind"]
     : [],
 );
 {
-  const both = '[Assumed("12 teeth", $n), Assumed("Dark", $c)]',
-    before = { program: gear(both), state: {} as Record<string, unknown> };
-  check(
-    "an assumption outlives a change to something else",
-    standing(withSoundAssumptions(gear(both), before)) === "12 teeth|Dark" ? [] : ["lost"],
-  );
-  check(
-    "one they asked to change does not come back",
-    standing(withSoundAssumptions(gear(both.replace("12", "16"), 16), before)) === "Dark"
-      ? []
-      : ["back"],
-  );
-  check(
-    "one they changed by hand does not come back",
-    standing(withSoundAssumptions(gear(both), { ...before, state: { $n: { value: 18 } } })) ===
-      "Dark"
-      ? []
-      : ["back"],
-  );
+  const both = `[${teeth}, ${colour}]`,
+    before = { program: gear(both) };
+  for (const [name, next, request] of [
+    ["a change to something else", gear(both), "a bigger hole"],
+    ["a change to it", gear(both, 16), "16 teeth"],
+    ["a change to one of its options", gear(both, 8), "8 teeth"],
+    ["a reply that forgets it", gear("[]"), "a bigger hole"],
+    ["a reply that leaves the list out", gear("[]").replace(', "Add", [])', ', "Add")'), "bigger"],
+  ])
+    check(
+      `an assumption outlives ${name}`,
+      standing(withSoundAssumptions(next, before, request)) === BOTH &&
+        !problems(withSoundAssumptions(next, before, request)).length
+        ? []
+        : [withSoundAssumptions(next, before, request)],
+    );
+  {
+    const swapped = row("$n", { "24 teeth": 24, "12 teeth": 12, "16 teeth": 16 }),
+      after = withSoundAssumptions(gear(`[${swapped}]`), before, "darker");
+    check(
+      "options keep their places, and none is lost",
+      standing(after) === `${TEETH}/16 teeth|Dark/Light` && !problems(after).length ? [] : [after],
+    );
+  }
   check(
     "a value they already had is not newly assumed",
-    standing(withSoundAssumptions(gear(both), { program: gear("[]"), state: {} })) === ""
-      ? []
-      : ["new"],
+    standing(withSoundAssumptions(gear(both), { program: gear("[]") })) === "" ? [] : ["new"],
   );
   check(
     "a part taken out takes its assumptions along",
@@ -552,21 +639,7 @@ check(
   );
   check(
     "drawing into a tool keeps them",
-    standing(add(gear(both), DRAWINGS[0])) === "12 teeth|Dark" ? [] : ["lost"],
-  );
-  const choose = `root = Reply(cmp)\ncmp = Compare("C", "h", t, [a, b])\n${gear(both).split("\n").slice(1).join("\n")}\na = Option("A", {n: 8})\nb = Option("B", {n: 20})`;
-  check(
-    "what an option sets is not assumed",
-    standing(choose) === "Dark" ? [] : [standing(choose)],
-  );
-  const inline = choose
-    .replace("[a, b]", '[Option("A", {"n": 8}), Option("B", {"n": 20})]')
-    .split("\n")
-    .slice(0, -2)
-    .join("\n");
-  check(
-    "nor when the options are written in place",
-    standing(inline) === "Dark" ? [] : [standing(inline)],
+    standing(add(gear(both), DRAWINGS[0])) === BOTH ? [] : ["lost"],
   );
   check(
     "a list used elsewhere stays",
@@ -586,6 +659,19 @@ check(
     ...(withKnobsOnTheirPart(leaf(0)) === leaf(0) ? [] : ["one that was right moved"]),
     ...(withKnobsOnTheirPart(down) === down ? [] : ["one Jig can't judge moved"]),
   ]);
+  const gated = (a: number) =>
+    leaf(a).replace(/widest = (.*)$/, 'widest = Show($form == "a", [$1])');
+  const pair = gated(180).replace(/\]\)$/, ', WidthHandle($w, 500, 500, 90, "Wide")])');
+  check(
+    "and the knob beside it stays",
+    withKnobsOnTheirPart(pair) === pair.replace(", 180,", ", 0,")
+      ? []
+      : [withKnobsOnTheirPart(pair)],
+  );
+  check(
+    "one inside a Show is turned too",
+    withKnobsOnTheirPart(gated(180)) === gated(0) ? [] : [withKnobsOnTheirPart(gated(180))],
+  );
   check(
     "no sample's knobs are turned",
     SAMPLE_TOOLS.filter((t) => withKnobsOnTheirPart(t.program) !== t.program).map((t) => t.prompt),
@@ -747,6 +833,13 @@ const reach = curves(shapePath(corners, true, true)).flatMap((c) =>
       ? []
       : [joinMirrored(looped, true, fold)],
   );
+  check(
+    "an end listed twice changes nothing",
+    shapePath(joinMirrored([...heart, heart.at(-1)!], true, fold), true, true) ===
+      shapePath(joinMirrored(heart, true, fold), true, true)
+      ? []
+      : ["split"],
+  );
   const flat800 = [
     [500, 800],
     [400, 800],
@@ -827,6 +920,14 @@ for (const [name, program] of Object.entries(OPENUI_DEMOS)) {
 
 // ---------- Reading a reply: the model's own answer, whatever is written around it ----------
 {
+  const aims = (rest: string, want: ReturnType<typeof aimOf>) => {
+    const got = aimOf(`root = Reply(tool, ["a stem"]${rest})\n`);
+    check(`${rest} says where it goes`, isDeepStrictEqual(got, want) ? [] : [JSON.stringify(got)]);
+  };
+  aims(', "next"', { step: "next", on: undefined, unsure: false });
+  aims(', "change", 2, true', { step: "change", on: 2, unsure: true });
+  aims(', "under", 2', { step: "next", under: 2, unsure: false });
+  aims(', "under"', { step: "next", under: 1, unsure: false });
   const MARK = "]]>openui:content?thesys=true\n",
     END = "\n]]>openui:end",
     own = [
@@ -886,7 +987,11 @@ check(
 );
 check(
   "the examples make one part each",
-  promptOptions.examples.filter((e) => uiOf(e)?.typeName === "Tool" && piecesOf(e).length !== 1),
+  promptOptions.examples.filter(
+    (e) =>
+      uiOf(e)?.typeName === "Tool" &&
+      piecesOf(e).length !== (assumptions(e).find((a) => a.form)?.ways.length ?? 1),
+  ),
 );
 const offeredIn = (parts: string, ...ideas: string[]) =>
   piecesInIdeas(
@@ -922,7 +1027,8 @@ check("the examples work", promptOptions.examples.flatMap(problems));
 
 // ---------- Changes to steps already in the drawing ----------
 {
-  const step = (id: string, title: string, program: string, state = {}): Step => ({
+  const step = (id: string, title: string, program: string, state = {}, group?: Group): Step => ({
+    group,
     id,
     title,
     program: `root = Reply(t)\nt = Tool("${title}", "h", [a], [], [], "Add")\n${program}`,
@@ -961,9 +1067,109 @@ check("the examples work", promptOptions.examples.flatMap(problems));
   const titles = (e: ReturnType<typeof run>) => e.steps.map((s) => s.title).join();
   const untouched = (e: ReturnType<typeof run>, ...changed: string[]) =>
     drawing.every((s) => changed.includes(s.title) || e.steps.includes(s));
-  const same = (got: unknown, want: unknown) =>
-    JSON.stringify(got) === JSON.stringify(want) ? [] : [got];
 
+  {
+    const g = { id: "g", name: "G" },
+      h = { id: "h", name: "H" },
+      S = (id: string, group?: typeof g) => step(id, id, "a = Circle(500, 500, 9)", {}, group),
+      back = { ...step("sky", "sky", `a = Backdrop("#abc")`) },
+      show = (all: Step[] | null) =>
+        all?.map((s) => s.id + (s.group ? `:${s.group.name}` : "")).join(" ") ?? "null",
+      five = [S("a"), S("b", g), S("c", g), S("d"), S("e")];
+    const is = (what: string, got: Step[] | null, want: string) =>
+      check(what, show(got) === want ? [] : [show(got)]);
+    is("dropped inside, it joins", placed(five, ["e"], 2, "g"), "a b:G e:G c:G d");
+    is("dragged out below, it leaves", placed(five, ["c"], 2, null), "a b:G c d e");
+    const spots = (all: Step[], above?: string[], program = "a = Circle(500, 500, 9)") =>
+      spotFor(all, program, above);
+    const isAt = (what: string, got: number, want: number) =>
+      check(what, got === want ? [] : [String(got)]);
+    isAt("a new step goes on top", spots(five), 5);
+    isAt("or under the step it names", spots(five, ["d", "e"]), 3);
+    isAt("under a whole group, not into it", spots(five, ["c", "d", "e"]), 1);
+    isAt("under the next one up when that step is gone", spots(five, ["gone", "e"]), 4);
+    isAt("never under a background", spots([back, ...five], ["sky", "a"]), 1);
+    isAt("a new background goes under everything", spots(five, ["d"], back.program), 0);
+    is("a group moves whole", placed(five, ["b", "c"], 2), "a d b:G c:G e");
+    is(
+      "a group can't land inside another",
+      placed(
+        [S("a", h), S("b", h), ...five.slice(1, 3)].map((s, i) => ({ ...s, id: "wxyz"[i] })),
+        ["y", "z"],
+        1,
+      ),
+      "w:H x:H y:G z:G",
+    );
+    is("Forward passes a whole group", nudged(five, 0, 1), "b:G c:G a d e");
+    is("Back passes a whole group", nudged(five, 3, -1), "a d b:G c:G e");
+    is("and stays inside its own", nudged(five, 1, 1), "a c:G b:G d e");
+    is("to its end", nudged(five, 2, 1), "null");
+    is("grouping gathers at the topmost", grouped(five, ["a", "d"], h), "b:G c:G a:H d:H e");
+    is(
+      "a background is left out",
+      grouped([back, S("a"), S("b")], ["sky", "a", "b"], h),
+      "sky a:H b:H",
+    );
+    const sky = [back, S("a"), S("b", g), S("c", g), S("d", g)];
+    is("nothing goes behind a background", placed(sky, ["d"], 0, null), "sky d a b:G c:G");
+    is("and it can't be moved in front", placed(sky, ["sky"], 5, null), show(sky));
+    is("Back stops above it", nudged(sky, 1, -1), "null");
+    is("Forward leaves it there", nudged(sky, 0, 1), "null");
+    is("one out of the middle goes above", ungrouped(sky, ["c"]), "sky a b:G d:G c");
+    is("one off the end stays put", ungrouped(sky, ["b"]), "sky a b c:G d:G");
+    is("a whole group taken apart stays put", ungrouped(sky, ["b", "c", "d"]), "sky a b c d");
+    is("one step is no group", grouped([back, S("a")], ["sky", "a"], h), "sky a");
+    is(
+      "a step taken from the middle of a group doesn't split it",
+      regrouped(grouped([S("a", g), S("b", g), S("c", g), S("d")], ["b", "d"], h), []),
+      "a:G c:G b:H d:H",
+    );
+    is(
+      "copies of a group are their own",
+      ownGroups([S("x", g), S("y", g), S("z", h)], () => "n"),
+      "x:G y:G z",
+    );
+    check(
+      "under an id of their own",
+      ownGroups([S("x", g), S("y", g)], () => "n").every((s) => s.group?.id === "n")
+        ? []
+        : ["same id"],
+    );
+  }
+  const hid = run("Hide([2])");
+  check(
+    "Hide keeps the step, and Show brings it back",
+    hid.steps.map((s) => !!s.hidden).join() === "false,true,false,false" &&
+      hid.did.join() === "Hid Face." &&
+      !run("Hide([2], false)").did.length
+      ? []
+      : [hid],
+  );
+  const pair = run('GroupSteps([2, 4], "Dial"), Order([3], "front")');
+  check(
+    "GroupSteps brings them together",
+    pair.steps.map((s) => s.title + (s.group?.name ?? "")).join() === "Sky,FaceDial,DotDial,Hands"
+      ? []
+      : [pair.steps.map((s) => [s.title, s.group])],
+  );
+  {
+    const E = { id: "e", name: "Eyes" },
+      F = { id: "f", name: "Face" },
+      four = [E, E, F, F].map((g, i) => ({ ...drawing[1], id: `s${i}`, title: `s${i}`, group: g }));
+    const ui = uiOf(`root = Reply(e)\ne = Edit([Order([1, 2], "above", 3)])`);
+    const { steps } = applyEdit(
+      four,
+      (ui?.props.actions as unknown[]).filter(isElementNode),
+      (n) => four[n - 1]?.id,
+      () => undefined,
+      () => "new",
+    );
+    const got = steps.map((s) => `${s.id}${s.group?.name}`).join(" ");
+    check(
+      "a whole group goes past another, not into it",
+      got === "s2Face s3Face s0Eyes s1Eyes" ? [] : [got],
+    );
+  }
   const set = run('Values([2], {r: 300, paper: "#000000", nothing: 4})');
   check(
     "Values changes only values the step has",
@@ -1033,9 +1239,72 @@ check("the examples work", promptOptions.examples.flatMap(problems));
 }
 
 // A recording goes to Google whole, and comes back as words or as Google's own message. Nothing is really sent.
+// Knobs: room to drag them, one name beside them, one knob on the tip of a hand
+{
+  const seat = (x: number, size: number, more = {}) => ({ x, y: 0, size, ...more });
+  check(
+    "a knob on something tiny waits",
+    same(waiting([seat(0, 200), seat(100, 20)]), [false, true]),
+  );
+  check(
+    "of two knobs in one place, the first stays",
+    same(waiting([seat(0, 200), seat(5, 200)]), [false, true]),
+  );
+  check(
+    "a knob already shown stays when it is dragged small",
+    same(waiting([seat(0, 200), seat(100, 2, { shown: true })]), [false, false]),
+  );
+  check(
+    "the points of an outline never wait",
+    same(waiting([seat(0, 9, { point: true }), seat(4, 9, { point: true })]), [false, false]),
+  );
+  check(
+    "a tool whose knobs are all tiny keeps its largest",
+    same(waiting([seat(0, 5), seat(50, 12)]), [true, false]),
+  );
+  const canvas = { left: 0, top: 0, right: 500, bottom: 500 },
+    name = { w: 100, h: 24 };
+  check(
+    "a name goes beyond the end being pulled",
+    same(namePlace({ x: 250, y: 250 }, name, 14, 90, canvas, []), [14, -12]),
+  );
+  check(
+    "a name with no room there goes to the side, on the canvas",
+    same(namePlace({ x: 490, y: 250 }, name, 14, 90, canvas, []), [-90, 14]),
+  );
+  check(
+    "a name leaves other knobs clear",
+    same(namePlace({ x: 250, y: 250 }, name, 14, 90, canvas, [{ x: 300, y: 250 }]), [-50, 14]),
+  );
+  check(
+    "the pointer shows the way a knob goes",
+    same([0, 45, 90, 135, 270].map(pullCursor), [
+      "ns-resize",
+      "nesw-resize",
+      "ew-resize",
+      "nwse-resize",
+      "ew-resize",
+    ]),
+  );
+  const hand = (length: string) =>
+    `turn = AngleHandle($a, 500, 500, $l * 0.6, "Hour hand angle", 6)\ntip = LengthHandle($l, ${length}, "Hour hand length", 60, 300)`;
+  check(
+    "a hand's length and angle are one knob, with the words they share",
+    same(tips(hand("500, 500, $a")), [
+      { length: "tip", angle: "turn", turns: "$a", snap: 6, name: "Hour hand" },
+    ]),
+  );
+  check(
+    "a turn named with only the shared words still gives the hand its whole name",
+    same(tips(hand("500, 500, $a").replace("Hour hand angle", "Hour hand"))[0]?.name, "Hour hand"),
+  );
+  check("a tail, or a hand about another centre, keeps its own knob", [
+    ...tips(hand("500, 500, $a + 180")),
+    ...tips(hand("500, 400, $a")),
+  ]);
+}
+
 async function checkVoice() {
-  const same = (got: unknown, want: unknown) =>
-    JSON.stringify(got) === JSON.stringify(want) ? [] : [got];
   const send = (type: string, body = "sound") =>
     hear(new Request("http://jig", { method: "POST", headers: { "content-type": type }, body }));
   const google = globalThis.fetch;
