@@ -123,6 +123,13 @@ const STARTS_FOLLOWING = /FollowTime\([^\n]*true\s*\)/;
 
 const stillMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+const ARROWS: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
+
 export default function Studio() {
   const [history, setHistory] = useState<{ past: Doc[]; doc: Doc; future: Doc[] }>({
     past: [],
@@ -377,6 +384,8 @@ export default function Studio() {
     remove: () => void;
     duplicate: () => void;
     reorder: typeof reorder;
+    moveStep: typeof moveStep;
+    rename: typeof rename;
   };
   const acts = useRef<Acts>(null);
   function kept(next?: (now: Acts) => void) {
@@ -507,7 +516,7 @@ export default function Studio() {
   const paper = bounds(trial?.size ?? board),
     whole = bounds(trial?.view ?? board),
     inside = active && !drawing && !arranging ? part : null;
-  const { svg, setSvg, view, viewBox, cut, unit, away, leave } = useZoom({
+  const { svg, setSvg, view, viewBox, cut, unit, away, leave, zoomed } = useZoom({
     previewG,
     handleG,
     place: active?.place,
@@ -567,7 +576,14 @@ export default function Studio() {
   }
 
   // ---------- Moving the whole step ----------
-  const outline = useOutline(arranging ? previewG : null);
+  const framed =
+    !!active &&
+    !inside &&
+    !drawing &&
+    !streaming &&
+    isTool(active.program) &&
+    !isBackground(active.program);
+  const outline = useOutline(framed ? previewG : null);
   const placed =
     outline && repivot(active?.place, outline.x + outline.w / 2, outline.y + outline.h / 2);
   const setPlace = (place: Place) => setActive((a) => a && { ...a, place });
@@ -640,7 +656,6 @@ export default function Studio() {
         !t?.part ||
         streaming ||
         drawing ||
-        arranging ||
         comparing ||
         e.shiftKey ||
         e.detail > 1 ||
@@ -660,26 +675,89 @@ export default function Studio() {
     [ls[i], ls[i + by]] = [ls[i + by], ls[i]];
     commit({ layers: ls });
     open(ls[i + by].program, ls[i + by].state, i + by, ls[i + by].place);
-    setArranging(true);
+    setArranging(arranging);
   }
   function duplicate() {
-    const i = active?.editing;
-    if (i == null) return;
-    if (joining((now) => now.duplicate())) return;
-    const by = (40 * Math.min(board.w, board.h)) / 1000;
-    const ls = save(),
-      { program, state, title } = ls[i],
-      from = ls[i].place ?? placed ?? repivot(undefined, 500, 500);
-    const copy: Layer = {
-      id: `l${nextKey++}`,
-      title,
-      program,
-      state,
-      place: { ...from, x: from.x + by, y: from.y + by },
+    if (!active) return duplicateGroup();
+    if (!isTool(active.program) || joining((now) => now.duplicate())) return;
+    const ls = save();
+    addCopies([ls[active.editing ?? ls.findIndex((l) => !layers.includes(l))]], ls);
+    setArranging(arranging);
+  }
+  /** Adds copies of steps on top, a little way off, and picks them. */
+  function addCopies(from: Layer[], ls: Layer[], times = 1) {
+    const by = (times * 40 * Math.min(board.w, board.h)) / 1000,
+      across = { ...repivot(undefined, 500, 500), x: by, y: by };
+    const copies = from
+      .filter((l) => !isBackground(l.program)) // a second background would cover the drawing
+      .map((l) => ({ ...l, id: `l${nextKey++}`, place: placeWithin(across, l.place) }));
+    if (!copies.length) return;
+    const next = [...ls, ...copies];
+    commit({ layers: next });
+    select(
+      copies.map((l) => l.id),
+      next,
+    );
+  }
+  const copied = useRef<{ from: Layer[]; times: number }>({ from: [], times: 0 });
+  function copy() {
+    const tool = openTool();
+    if (tool ? !isTool(tool.program) : !group.length) return;
+    const { program = "", state = {}, place } = tool ?? {};
+    copied.current = {
+      from: tool ? [{ id: "", title: titleIn(program, "Step"), program, state, place }] : group,
+      times: 0,
     };
-    commit({ layers: [...ls, copy] });
-    open(program, state, ls.length, copy.place);
-    setArranging(true);
+    setStatus("Copied.");
+  }
+  function paste() {
+    if (!copied.current.from.length || sizing) return;
+    copied.current.times++;
+    addCopies(copied.current.from, putBack().ls, copied.current.times);
+  }
+  function selectAll() {
+    if (sizing) return;
+    const { ls } = putBack();
+    if (ls.length)
+      select(
+        ls.map((l) => l.id),
+        ls,
+      );
+  }
+  /** Changes the list of steps, and opens the one that was open again. */
+  function rearrange(change: (ls: Layer[], at: (i: number) => number) => Layer[]) {
+    keepSize();
+    const { ls, was } = putBack(),
+      first = ls.length > layers.length && ls[0].id !== layers[0]?.id ? 1 : 0; // a new background went in under the rest
+    const next = change(ls, (i) => i + first);
+    commit({ layers: next });
+    if (was) select([was], next);
+  }
+  function moveStep(from: number, to: number) {
+    if (from === to || streaming || kept((now) => now.moveStep(from, to))) return;
+    rearrange((ls, at) => {
+      const next = [...ls],
+        [step] = next.splice(at(from), 1);
+      next.splice(at(to), 0, step);
+      return next;
+    });
+  }
+  function rename(i: number, title: string) {
+    if (!title || title === layers[i].title || kept((now) => now.rename(i, title))) return;
+    rearrange((ls, at) =>
+      ls.map((l, n) =>
+        n === at(i)
+          ? {
+              ...l,
+              title,
+              program: l.program.replace(
+                /(\bTool\(\s*)"(?:[^"\\]|\\.)*"/,
+                (_, start) => start + JSON.stringify(title),
+              ),
+            }
+          : l,
+      ),
+    );
   }
 
   // ---------- Several steps at once ----------
@@ -740,20 +818,7 @@ export default function Studio() {
       ),
     });
   }
-  function duplicateGroup() {
-    if (!movable.length) return;
-    const by = (40 * Math.min(board.w, board.h)) / 1000,
-      across = { ...repivot(undefined, 500, 500), x: by, y: by };
-    const copies = group
-      .filter((l) => !isBackground(l.program))
-      .map((l) => ({ ...l, id: `l${nextKey++}`, place: placeWithin(across, l.place) })); // skipped above: a second background would cover the drawing
-    const ls = [...layers, ...copies];
-    commit({ layers: ls });
-    select(
-      copies.map((l) => l.id),
-      ls,
-    );
-  }
+  const duplicateGroup = () => addCopies(group, layers);
   function removeGroup() {
     commit({ layers: layers.filter((l) => !group.includes(l)) });
     setStatus(`Deleted ${group.length}. Undo brings them back.`);
@@ -816,7 +881,7 @@ export default function Studio() {
         drawing ||
         sizing ||
         comparing ||
-        el.closest(".st-panel, .st-over") ||
+        el.closest(".st-panel, .st-over, .st-whole") ||
         (!part && el.closest(".st-preview") && !el.closest("[data-backdrop]"))
       )
         return;
@@ -865,10 +930,11 @@ export default function Studio() {
       letGo();
       if (!p.moved) {
         if (p.ids || e.shiftKey) return;
-        // A click on empty canvas closes the details first, then zooms out.
+        // A click on empty canvas closes the details first, then zooms out, then puts the tool down.
         if (!(e.target as Element).closest(".st-preview")) {
           if (detail || arranging) shut();
           else if (inside) go(null);
+          else if (active) apply();
         }
         return setPicked([]);
       }
@@ -1045,7 +1111,7 @@ export default function Studio() {
 
   const host: StudioHost = {
     previewLayer: previewG,
-    handleLayer: streaming || drawing || arranging ? null : handleG, // knobs appear once they can be dragged
+    handleLayer: streaming || drawing ? null : handleG, // knobs appear once they can be dragged
     board: trial?.size ?? board,
     unit: unit / (active?.place?.scale ?? 1),
     turn: -(active?.place?.rotate ?? 0),
@@ -1129,20 +1195,43 @@ export default function Studio() {
         else if ((detail || arranging) && active && !streaming) shut();
         else if (inside && !streaming) go(null);
         else if (active || streaming) close();
-        else setPicked([]);
+        else if (group.length) setPicked([]);
+        else leave();
         return;
       }
       if (typing || listening || streaming) return;
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "z") {
+      const key = e.key.toLowerCase();
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && key === "z") {
         e.preventDefault();
         if (e.shiftKey) redo();
         else undo();
         return;
       }
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && !drawing) {
+        if (key === "c" && String(getSelection())) return; // words, not shapes
+        const act = { a: selectAll, c: copy, d: duplicate, v: paste }[key];
+        if (act) {
+          e.preventDefault();
+          act();
+        }
+        return;
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if ((e.key === "Delete" || e.key === "Backspace") && active?.editing != null && !drawing) {
+      const [ax, ay] = ARROWS[e.key] ?? [0, 0];
+      if ((ax || ay) && !drawing && !inside && !el?.closest("input, summary, [role=slider]")) {
+        const by = e.shiftKey ? 10 : 1;
+        const to = (p: Place) => ({ ...p, x: p.x + ax * by, y: p.y + ay * by });
+        if (active ? !placed : !still) return;
         e.preventDefault();
-        return remove();
+        if (active) typedPlace(to(placed!));
+        else moveGroup(to(still!));
+        return;
+      }
+      if ((e.key === "Delete" || e.key === "Backspace") && active && !drawing && !sizing) {
+        e.preventDefault();
+        const out = inside && cardRef.current?.querySelector<HTMLElement>(".ts-out");
+        if (out) return out.click(); // inside a part, it is that part
+        return active.editing != null ? remove() : close();
       }
       if ((e.key === "Delete" || e.key === "Backspace") && group.length) {
         e.preventDefault();
@@ -1667,6 +1756,8 @@ export default function Studio() {
       remove,
       duplicate,
       reorder,
+      moveStep,
+      rename,
     };
   });
 
@@ -1710,7 +1801,11 @@ export default function Studio() {
         onRedo={!streaming && !drawing && canRedo ? redo : undefined}
         onCanvas={sizing ? undefined : () => openCanvas()}
         onStep={(i, more) => (more ? toggle(i) : openStep(i))}
-        onExport={layers.length && !active && !streaming ? exportSvg : undefined}
+        onMove={moveStep}
+        onRename={rename}
+        onExport={
+          (active ? isTool(active.program) : layers.length) && !streaming ? exportSvg : undefined
+        }
       />
 
       <main className="st-main" style={{ "--ratio": view.w / view.h } as CSSProperties}>
@@ -1777,15 +1872,10 @@ export default function Studio() {
                   viewBox={viewBox}
                   className="st-over"
                   aria-hidden="true"
-                  style={inside ? { clipPath: cut } : undefined}
+                  style={inside || zoomed ? { clipPath: cut } : undefined}
                 >
-                  <g
-                    ref={setHandleG}
-                    tabIndex={-1}
-                    transform={placeTransform(active.place)}
-                    className="st-handles"
-                  />
-                  {arranging && outline && placed && !streaming && (
+                  {/* Under the knobs, so a knob near a corner is the one you take */}
+                  {framed && outline && placed && (
                     <Frame
                       box={outline}
                       place={placed}
@@ -1795,10 +1885,21 @@ export default function Studio() {
                       onChange={setPlace}
                     />
                   )}
+                  <g
+                    ref={setHandleG}
+                    tabIndex={-1}
+                    transform={placeTransform(active.place)}
+                    className="st-handles"
+                  />
                 </svg>
               )}
               {(box || group.length > 0) && (
-                <svg viewBox={viewBox} className="st-over" aria-hidden="true">
+                <svg
+                  viewBox={viewBox}
+                  className="st-over"
+                  aria-hidden="true"
+                  style={zoomed ? { clipPath: cut } : undefined}
+                >
                   {box ? (
                     <rect className="st-marquee" x={box.x} y={box.y} width={box.w} height={box.h} />
                   ) : (
@@ -1835,6 +1936,15 @@ export default function Studio() {
                   onDone={drawn}
                   onCancel={() => setDrawing(null)}
                 />
+              )}
+              {zoomed && (
+                <button
+                  type="button"
+                  className="ui-btn is-small is-filled st-whole"
+                  onClick={leave}
+                >
+                  {Math.round((100 * whole.w) / view.w)}% Show all
+                </button>
               )}
               <Field phase={phase} board={board} at={lead} />
               {layers.length === 0 && !active && !streaming && !drawing && !trial && (

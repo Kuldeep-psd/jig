@@ -20,7 +20,7 @@ import {
   type Pt,
 } from "@/lib/studio/geometry";
 import { toBoard } from "@/lib/studio/library";
-import { DRAW_ICONS, KNOB, KNOB_EDGE } from "@/lib/studio/look";
+import { DRAW_ICONS, KNOB } from "@/lib/studio/look";
 import type { Drawing, DrawKind } from "@/lib/studio/program";
 
 export const DRAW_TOOLS: {
@@ -491,8 +491,8 @@ export function Frame({
         </g>
       ))}
       <g transform={`translate(${top[0]} ${top[1]}) scale(${unit})`}>
-        <circle r={13} fill="none" stroke={KNOB_EDGE} strokeWidth={1.5} />
-        <circle r={10} fill={KNOB} stroke="#fff" strokeWidth={4} />
+        {/* White like the corners: these change the whole, violet knobs shape it */}
+        <circle r={9} fill="#fff" stroke={KNOB} strokeWidth={3} />
         <circle
           r={26}
           fill="transparent"

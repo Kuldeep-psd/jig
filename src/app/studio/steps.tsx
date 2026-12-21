@@ -1,6 +1,6 @@
 "use client";
 
-import type { Ref } from "react";
+import { useRef, useState, type PointerEvent, type Ref } from "react";
 
 import { Icon, ICONS, Mark } from "@/lib/studio/look";
 
@@ -17,6 +17,8 @@ export function Steps({
   onRedo,
   onCanvas,
   onStep,
+  onMove,
+  onRename,
   onExport,
 }: {
   steps: { id: string; title: string }[];
@@ -34,7 +36,31 @@ export function Steps({
   onExport?: () => void;
   onCanvas?: () => void;
   onStep: (i: number, more: boolean) => void;
+  onMove: (from: number, to: number) => void;
+  onRename: (i: number, title: string) => void;
 }) {
+  const [naming, setNaming] = useState<string | null>(null);
+  // Dragging a step up or down the list. `to` is where it would land.
+  const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
+  const press = useRef<{ i: number; y: number } | null>(null);
+  const dragged = useRef(false); // the click that ends a drag opens nothing
+  const move = (e: PointerEvent<HTMLElement>) => {
+    const p = press.current;
+    if (!p || !e.buttons || (!drag && Math.abs(e.clientY - p.y) < 5)) return;
+    if (!drag) e.currentTarget.setPointerCapture(e.pointerId);
+    dragged.current = true;
+    const rows = [...(e.currentTarget.closest("ol")?.querySelectorAll("li[data-step]") ?? [])];
+    const above = rows.filter((r, n) => {
+      const b = r.getBoundingClientRect();
+      return n !== p.i && e.clientY > b.top + b.height / 2;
+    }).length;
+    setDrag({ from: p.i, to: above });
+  };
+  const drop = (keep: boolean) => {
+    press.current = null;
+    if (keep && drag) onMove(drag.from, drag.to);
+    setDrag(null);
+  };
   return (
     <aside className="st-steps" aria-label="Steps">
       <div className="st-brand">
@@ -94,17 +120,61 @@ export function Steps({
       )}
       <ol ref={listRef}>
         {steps.map((step, i) => (
-          <li key={step.id}>
-            <button
-              type="button"
-              disabled={busy}
-              className="ui-btn is-row st-step"
-              aria-pressed={isOn(i)}
-              onClick={(e) => onStep(i, e.shiftKey)}
-            >
-              <span className="st-num">{i + 1}</span>
-              <span className="st-name">{step.title}</span>
-            </button>
+          <li
+            key={step.id}
+            data-step=""
+            data-drag={drag?.from === i || undefined}
+            data-drop={
+              drag && drag.to !== drag.from && i === drag.to
+                ? drag.to > drag.from
+                  ? "below"
+                  : "above"
+                : undefined
+            }
+          >
+            {naming === step.id ? (
+              <input
+                className="ui-btn is-row st-rename"
+                aria-label="Name of the step"
+                defaultValue={step.title}
+                maxLength={60}
+                autoFocus
+                onFocus={(e) => e.currentTarget.select()}
+                onBlur={(e) => {
+                  setNaming(null);
+                  onRename(i, e.currentTarget.value.trim());
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") e.currentTarget.value = step.title;
+                  if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur();
+                }}
+              />
+            ) : (
+              <button
+                type="button"
+                disabled={busy}
+                className="ui-btn is-row st-step"
+                aria-pressed={isOn(i)}
+                title="Drag to reorder. Double-click to rename."
+                onPointerDown={(e) => {
+                  dragged.current = false;
+                  if (!e.button && e.pointerType !== "touch") press.current = { i, y: e.clientY }; // a finger scrolls the list
+                }}
+                onPointerMove={move}
+                onPointerUp={() => drop(true)}
+                onPointerCancel={() => drop(false)}
+                onClick={(e) => {
+                  if (!dragged.current && e.detail < 2) onStep(i, e.shiftKey);
+                }}
+                onDoubleClick={() => setNaming(step.id)}
+                onKeyDown={(e) => {
+                  if (e.key === "F2") setNaming(step.id);
+                }}
+              >
+                <span className="st-num">{i + 1}</span>
+                <span className="st-name">{step.title}</span>
+              </button>
+            )}
           </li>
         ))}
         {making !== undefined && (

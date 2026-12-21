@@ -66,7 +66,7 @@
   font-weight: 600;
   letter-spacing: -0.02em;
 }
-/* The i's dot is a knob */
+/* The i's dot is violet, like a knob */
 .st-i {
   position: relative;
   margin: 0 0.03em 0 0.06em;
@@ -74,14 +74,13 @@
 .st-i::after {
   content: "";
   position: absolute;
-  left: 50%;
-  top: 1px;
-  width: 5px;
-  height: 5px;
+  left: calc(50% + 0.01em);
+  top: 2.75px; /* level with the j's */
+  width: 3.5px;
+  height: 3.5px;
   translate: -50% 0;
   border-radius: 50%;
   background: var(--knob);
-  box-shadow: 0 0 0 1px var(--t1);
 }
 .st-undo {
   display: flex;
@@ -348,6 +347,40 @@
   .st-panel .ts-apply {
     flex: 1 1 50%;
   }
+}
+.st-board .st-whole {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  background: var(--stage);
+  color: var(--t1);
+}
+[data-step] {
+  position: relative;
+}
+[data-drag] {
+  opacity: 0.4;
+}
+[data-drop]::after {
+  content: "";
+  position: absolute;
+  inset: -3px 8px auto;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--knob);
+  pointer-events: none;
+}
+[data-drop="below"]::after {
+  inset: auto 8px -3px;
+}
+.st-rename {
+  width: 100%;
+  background: var(--fill-2);
+  color: var(--t1);
+  font: inherit;
+  cursor: text;
+  user-select: text;
 }
 .st-none {
   padding: 6px 8px;

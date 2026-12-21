@@ -33,7 +33,11 @@ export function useZoom({
   const [svg, setSvg] = useState<SVGSVGElement | null>(null);
   /** The view of the open part once it has been measured. `away` lists the knobs too far off to show from there. */
   const [near, setNear] = useState<{ view: Box; away: number[]; of: string } | null>(null);
-  const view = part && near ? near.view : whole;
+  /** Zoomed by hand, with a pinch or a scroll, until the canvas changes size. */
+  const [free, setFree] = useState<{ view: Box; of: string } | null>(null);
+  const size = `${whole.w} ${whole.h}`,
+    zoomed = free?.of === size;
+  const view = zoomed ? free.view : part && near ? near.view : whole;
   const viewBox = `${view.x} ${view.y} ${view.w} ${view.h}`;
   // Clip the guides just outside a zoomed view, but not at the canvas edges, where knobs may sit outside.
   const cut = `inset(${[view.y - whole.y, whole.x + whole.w - view.x - view.w, whole.y + whole.h - view.y - view.h, view.x - whole.x].map((d) => (d > 0.5 ? "-24px" : "-100vmax")).join(" ")})`;
@@ -91,6 +95,7 @@ export function useZoom({
       h,
     };
     if ([to.x, to.y, to.w].join() === [view.x, view.y, view.w].join()) fly(svg, false); // already there
+    setFree(null);
     setNear({
       view: to,
       away: all
@@ -175,7 +180,49 @@ export function useZoom({
     };
   }, [near, svg, view.x, view.y, view.w, view.h]);
 
-  const leave = useCallback(() => setNear(null), []);
+  const leave = useCallback(() => {
+    setNear(null);
+    setFree(null);
+  }, []);
+  const wheel = useRef<(e: WheelEvent) => void>(() => {});
+  useLayoutEffect(() => {
+    wheel.current = (e) => {
+      const pinch = e.ctrlKey || e.metaKey;
+      if (!svg || (!pinch && !zoomed)) return;
+      e.preventDefault();
+      if (svg.parentElement?.hasAttribute("data-flying")) return;
+      const [x, y] = toBoard(svg, e),
+        line = e.deltaMode ? 16 : 1, // Firefox counts lines
+        px = view.w / boardWidth;
+      const w = pinch
+          ? Math.min(
+              whole.w,
+              Math.max(
+                whole.w / 8,
+                view.w * Math.exp(Math.max(-50, Math.min(50, e.deltaY * line)) / 100),
+              ),
+            )
+          : view.w,
+        h = (w * whole.h) / whole.w,
+        k = w / view.w;
+      const at = (from: number, p: number, by: number, lo: number, room: number) =>
+        Math.min(lo + room, Math.max(lo, pinch ? p - (p - from) * k : from + by * line * px));
+      const to = {
+        x: at(view.x, x, e.deltaX, whole.x, whole.w - w),
+        y: at(view.y, y, e.deltaY, whole.y, whole.h - h),
+        w,
+        h,
+      };
+      setFree(!part && w > whole.w * 0.999 ? null : { view: to, of: size });
+    };
+  });
+  useEffect(() => {
+    const art = svg?.closest(".st-art");
+    if (!art) return;
+    const on = (e: Event) => wheel.current(e as WheelEvent);
+    art.addEventListener("wheel", on, { passive: false });
+    return () => art.removeEventListener("wheel", on);
+  }, [svg]);
   return {
     svg,
     setSvg,
@@ -185,5 +232,6 @@ export function useZoom({
     unit,
     away: near && near.of === part ? near.away : [],
     leave,
+    zoomed,
   };
 }

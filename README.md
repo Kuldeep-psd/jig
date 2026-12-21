@@ -40,6 +40,8 @@ Any other model on the [Gateway list](https://www.openui.com/cloud/gateway/model
 6. Click the face in the sidebar. The tool that made it opens again, with the values you left.
 7. Ask for `night colours`. Every step changes, and one undo brings them all back.
 
+Everything can be handled directly too. Drag a shape to move it, or its corners to resize it. Arrow keys nudge, pinching zooms, and the usual shortcuts copy, paste, duplicate and undo. In the sidebar, drag a step to reorder it or double-click it to rename it. Clicking away puts a tool down.
+
 You can also draw by hand, resize the canvas, talk instead of typing, and export the result as SVG.
 
 ## How it works
