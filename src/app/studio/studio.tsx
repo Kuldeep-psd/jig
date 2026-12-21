@@ -1140,6 +1140,7 @@ export default function Studio() {
     follow,
     ticking,
     note: () => note(),
+    ask: (text) => void ask(text),
     back: origin >= 0,
     cancel: close,
     program: active?.program,

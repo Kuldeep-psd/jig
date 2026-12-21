@@ -222,6 +222,8 @@ type Assumption = {
   name: string;
   /** What the model chose. */
   value: unknown;
+  /** Other ways to have it, for a choice no control holds, like numerals or bars. Picking one asks for it. */
+  ways?: string[];
   /** Where the controls that change it stand in their lists: more than one when each style brings its own. */
   handles: number[];
   panel: number[];
@@ -234,7 +236,7 @@ const literal = (text: string | undefined): unknown => {
     return undefined;
   }
 };
-/** What the model says it chose for the person. Only what can be checked stands: one $variable, holding a plain value, that a live control changes. */
+/** What the model says it chose for the person. Only what they can act on stands: one $variable, holding a plain value, that a live control changes, or a reading of the request with other ways to take it. */
 export function assumptions(program: string): Assumption[] {
   const lists = toolLists(program);
   if (!lists?.assumed.length) return [];
@@ -253,13 +255,32 @@ export function assumptions(program: string): Assumption[] {
     const text = lists.by.get(item) ?? item,
       [words, name] = text.startsWith("Assumed(") ? argsOf(text) : [];
     const says = literal(words),
+      ways = literal(name),
       value = literal(lists.by.get(name)),
       does = (c: { writes: string[]; changes: number[] }) =>
         c.writes.includes(name) && c.changes.length > 0;
+    if (typeof says !== "string" || !says.trim() || says.length > 40) continue;
+    if (Array.isArray(ways)) {
+      const parts = lists.shapes.map((_, i) => i);
+      if (
+        ways.length &&
+        ways.length <= 3 &&
+        ways.every((w) => typeof w === "string" && w.trim() && w.length <= 40) &&
+        !found.some((f) => f.name === says)
+      )
+        found.push({
+          item,
+          says: says.trim(),
+          name: says,
+          value: ways,
+          ways,
+          handles: [],
+          panel: [],
+          parts,
+        });
+      continue;
+    }
     if (
-      typeof says !== "string" ||
-      !says.trim() ||
-      says.length > 40 ||
       !/^\$\w+$/.test(name ?? "") ||
       value === undefined ||
       options.has(name) ||
@@ -310,11 +331,15 @@ export function withSoundAssumptions(
     .filter(
       (a) =>
         !wordsOf(a.says).every((w) => asked.has(w)) &&
-        (!was?.has(a.name) ||
-          open?.some(
-            (o) =>
-              o.name === a.name && same(o.value, a.value) && same(held(a.name) ?? o.value, o.value),
-          )),
+        (a.ways
+          ? !open || open.some((o) => o.name === a.name)
+          : !was?.has(a.name) ||
+            open?.some(
+              (o) =>
+                o.name === a.name &&
+                same(o.value, a.value) &&
+                same(held(a.name) ?? o.value, o.value),
+            )),
     )
     .map((a) => a.item);
   if (keep.length && same(keep, lists.assumed)) return program;

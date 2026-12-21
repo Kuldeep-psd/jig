@@ -402,6 +402,27 @@ for (const [name, assumed] of [
       : [left],
   );
 }
+{
+  const read = gear('[Assumed("Spur gear", ["Star", "Cog with spokes"]), Assumed("12 teeth", $n)]'),
+    before = { program: read, state: {} };
+  const left = (request = "", was?: typeof before) =>
+    standing(withSoundAssumptions(read, was, request));
+  check(
+    "how the request was taken is an assumption, until they say",
+    left("a gear") === "Spur gear|12 teeth" &&
+      left("a spur gear") === "12 teeth" &&
+      left("make it red", before) === "Spur gear|12 teeth" &&
+      left("star instead of spur gear", before) === "12 teeth" &&
+      left("make it red", { program: gear("[]"), state: {} }) === ""
+      ? []
+      : [left("a gear"), left("a spur gear"), left("star instead of spur gear", before)],
+  );
+}
+for (const ways of ["[]", '[""]', '["a", "b", "c", "d"]', "[1]"])
+  check(
+    `a reading with ${ways} for other ways is not an assumption`,
+    standing(gear(`[Assumed("Spur gear", ${ways})]`)) === "" ? [] : ["stands"],
+  );
 check(
   "at most three, each value once",
   standing(

@@ -3,6 +3,7 @@
 // parts, and the person makes the artwork by operating it. Shapes are the live preview of what
 // the tool will add; handles sit on the artboard and write the tool's $variables.
 import {
+  Fragment,
   cloneElement,
   createContext,
   useCallback,
@@ -120,6 +121,8 @@ export type StudioHost = {
   busy?: string;
   /** While a new tool streams in: what has arrived so far, as a list the card carries on once OpenUI draws it. */
   progress?: ReactNode;
+  /** Asks for a change to the open tool, as if typed. */
+  ask?: (text: string) => void;
   /** Opens a tool program with these $variable values, editable. */
   pick?: (program: string, state: Record<string, unknown>) => void;
 };
@@ -1783,11 +1786,13 @@ function Arrange() {
 const Assumed = defineComponent({
   name: "Assumed",
   description:
-    'One choice you made that the request left open. says names it in 1 to 4 plain words ("12 teeth", "Dark grey"); value is the one bare $variable that holds it, which a handle or a panel control changes.',
+    'One choice you made that the request left open. says names it in 1 to 4 plain words ("Numerals", "12 teeth"). value is the 1 to 3 other ways they might have meant it, each 1 to 4 words (["Bars", "Dots"]), or, for a choice a handle or a panel control changes, the one bare $variable that holds it.',
   props: z.object({ says: z.string(), value: z.any() }),
   component: () => null,
 });
 
+/** An assumption as the card shows it: the part it leads to, and what opens there. */
+type Guess = ReturnType<typeof assumptions>[number] & { to: string | null; d: Detail; on: boolean };
 const Tool = defineComponent({
   name: "Tool",
   description:
@@ -1815,6 +1820,8 @@ const Tool = defineComponent({
       () => (arriving || host?.frozen || !zooms ? [] : assumptions(host?.program ?? "")),
       [arriving, host?.frozen, host?.program, zooms],
     );
+    // The reading of the request whose other ways are open.
+    const [reading, setReading] = useState<string | null>(null);
     const list = (v: unknown) => (Array.isArray(v) ? v : []);
     const parts = list(props.shapes) as PartNode[],
       off = list(offField.value) as string[];
@@ -1929,10 +1936,11 @@ const Tool = defineComponent({
     const assumed =
       now.length !== guesses.length
         ? []
-        : guesses.flatMap((g, i) => {
+        : guesses.flatMap((g, i): Guess[] => {
             const seen = g.parts.filter((p) => shown.includes(p));
             if (!seen.length || JSON.stringify(now[i]?.props?.value) !== JSON.stringify(g.value))
               return [];
+            if (g.ways) return [{ ...g, to: null, d: undefined, on: reading === g.name }];
             const to = lone || seen.length > 1 ? null : partId(parts[seen[0]], seen[0]);
             // Where each style brings its own control for a value, the one that is showing.
             const live = (all: unknown, at: number[]) =>
@@ -1974,6 +1982,7 @@ const Tool = defineComponent({
               aria-pressed={a.on}
               disabled={host.streaming || (!host.handleLayer && !host.arrange?.on)}
               onClick={() => {
+                setReading(a.ways && !a.on ? a.name : null);
                 z?.go(a.on ? null : a.to);
                 z?.show(a.on ? undefined : a.d);
               }}
@@ -1981,6 +1990,24 @@ const Tool = defineComponent({
               {a.says}
             </button>
           ))}
+          {assumed
+            .filter((a) => a.ways && a.on)
+            .map((a) => (
+              <Fragment key={a.name}>
+                <span>Change to</span>
+                {a.ways!.map((way) => (
+                  <button
+                    key={way}
+                    type="button"
+                    className="ui-btn is-small is-filled"
+                    disabled={host.streaming}
+                    onClick={() => host.ask?.(`${way} instead of ${a.says.toLowerCase()}`)}
+                  >
+                    {way}
+                  </button>
+                ))}
+              </Fragment>
+            ))}
         </div>
       ) : hint ? (
         <p className="ui-note ts-hint" title={hint}>
@@ -2748,11 +2775,11 @@ export const promptOptions = {
     "Never hide part of a shape under one painted in a background colour: the patch shows as soon as something else is behind it. Use Cut.",
     "Coordinates are artboard units; stay inside the canvas edges given with the request, and draw backgrounds, skies, sea and ground with Backdrop. Angles are degrees clockwise from 12 o'clock, as in rotate(). Repeat around a centre with Radial, in a line with Repeat, along a drawn line with Along; place at an angle with @PolarX/@PolarY.",
     'Name handles and controls in plain words that say which part they are for ("Petal tip", "Tooth depth", "Core colour").',
-    'Start values at what the request implies. Then end the Tool with assumed: up to 3 choices you made that the request left open and the person is most likely to want another way, a count, a style or a main colour before a size, each Assumed("12 teeth", $teeth) with the one $variable that holds it. Any number in the words is that $variable\'s value. Never list what they asked for or have set themselves, and leave assumed out when nothing was left open.',
+    'Start values at what the request implies. Then end the Tool with assumed: up to 3 choices you made that the request left open, biggest first: the ones that would make you draw something else. First, how you took the request, whenever it could fairly have meant something of another form: which kind of thing it is, or what it is made of on the page. Asked for "the hours", you chose numerals over bars; for "a boat", a sailing boat over a rowing boat; for "a chair", one seen from the side. List each as Assumed("Numerals", ["Bars", "Dots"]) with the other ways you can draw it. Then a count or an arrangement, as Assumed("12 teeth", $teeth) with the one $variable that holds it; any number in the words is that $variable\'s value. A colour, a font, a corner or a thickness only when nothing bigger was left open. Never list what they asked for or have set themselves, and leave assumed out when nothing was left open.',
   ],
   examples: [
     `root = Reply(leafTool, ideas)
-leafTool = Tool("Leaf", "Both halves mirror each other.", [leaf], [base, outline], [leafTint], "Add leaf", [Assumed("Mid green", $leafColor)])
+leafTool = Tool("Leaf", "Both halves mirror each other.", [leaf], [base, outline], [leafTint], "Add leaf", [Assumed("Smooth pointed leaf", ["Round leaf", "Lobed oak leaf"])])
 $base = 780
 $edge = [[500, 200], [400, 330], [370, 500], [430, 680]]
 $leafColor = "#3f8f4a"

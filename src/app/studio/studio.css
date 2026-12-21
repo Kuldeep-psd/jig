@@ -317,6 +317,9 @@
     margin: 0;
     padding: 0 8px 4px;
   }
+  .st-panel .ts-assumed > span:not(:first-child) {
+    padding-top: 8px;
+  }
   .st-panel .ts-assumed .ui-btn {
     max-width: 100%;
   }
