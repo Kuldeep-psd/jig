@@ -23,12 +23,14 @@ type SpeechWindow = {
 const LAST_WORD_MS = 300; // people press as they say the last word
 const WRITING_MS = 1_500; // the longest wait for words the browser is still writing down
 const MODEL_MS = 15_000; // the longest wait for the speech model
+const ALONE_MS = 60_000; // and when the browser heard nothing to fall back on
 const QUIET_MS = 60_000; // no new words for this long: they have walked away
 const LONGEST_MS = 180_000;
 
 const UNSUPPORTED =
   "This browser can't turn speech into text. Open the studio in Chrome or Safari, or type instead.";
 const NOTHING_HEARD = "Nothing was heard. Press the microphone and try again.";
+const TOO_SLOW = "That took too long to write down. Try again, or type instead.";
 const BLOCKED =
   "The microphone is blocked. Allow it for this site in your browser settings, then try again.";
 const NO_MICROPHONE = "No microphone found. Connect one, or type instead.";
@@ -52,12 +54,12 @@ type Handlers = {
 };
 
 /** What the server's speech model hears in a recording. */
-async function transcribed(recording: Blob) {
+async function transcribed(recording: Blob, wait: number) {
   const res = await fetch("/api/voice", {
     method: "POST",
     headers: { "content-type": recording.type },
     body: recording,
-    signal: AbortSignal.timeout(MODEL_MS),
+    signal: AbortSignal.timeout(wait),
   });
   const reply = await res.json();
   if (!res.ok) throw new Error(reply.error?.message);
@@ -120,17 +122,20 @@ export function useVoice(model: boolean, handlers: Handlers) {
         rec?.stop();
       });
       let failed = "";
-      if (recorder?.state === "recording") {
-        const recorded = new Promise((r) => recorder?.addEventListener("stop", r));
-        recorder.stop();
-        await recorded;
+      if (recorder) {
+        if (recorder.state === "recording") {
+          const recorded = new Promise((r) => recorder?.addEventListener("stop", r));
+          recorder.stop();
+          await recorded;
+        }
         stream?.getTracks().forEach((t) => t.stop()); // the microphone is off while the model works
-        const heard = await transcribed(new Blob(chunks, { type: recorder.mimeType })).catch(
-          (e: Error) => {
-            failed = e.message;
-            return "";
-          },
-        );
+        const heard = await transcribed(
+          new Blob(chunks, { type: recorder.mimeType }),
+          text ? MODEL_MS : ALONE_MS,
+        ).catch((e: Error) => {
+          failed = e.name === "TimeoutError" ? TOO_SLOW : e.message;
+          return "";
+        });
         // Without the model, the browser's own words will do.
         if (heard) text = heard;
         else await wrote;
@@ -170,6 +175,7 @@ export function useVoice(model: boolean, handlers: Handlers) {
       );
       recorder.ondataavailable = (e) => chunks.push(e.data);
       recorder.onstart = open;
+      recorder.onstop = () => void finish(false); // the microphone was unplugged: keep what it recorded
       recorder.start();
     }
     if (!live) return;
