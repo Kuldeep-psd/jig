@@ -30,7 +30,6 @@ export function useZoom({
   part: string | null;
   toolKey?: number;
 }) {
-  const [, setLanded] = useState(0); // re-renders once the view has landed, to place the cards beside their knobs
   const [svg, setSvg] = useState<SVGSVGElement | null>(null);
   /** The view of the open part once it has been measured. `away` lists the knobs too far off to show from there. */
   const [near, setNear] = useState<{ view: Box; away: number[]; of: string } | null>(null);
@@ -165,7 +164,6 @@ export function useZoom({
       if (k < 1) f = requestAnimationFrame(step);
       else {
         fly(svg, false);
-        setLanded((n) => n + 1);
       }
     };
     fly(svg, true);

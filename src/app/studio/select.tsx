@@ -5,7 +5,7 @@ import { useLayoutEffect, useState } from "react";
 import { placePoint, type Place } from "@/lib/studio/geometry";
 import type { Box } from "@/lib/studio/geometry";
 import { Header } from "@/lib/studio/header";
-import { Beside } from "@/lib/studio/beside";
+import { Details } from "@/lib/studio/details";
 import { NumberField } from "@/lib/studio/number-field";
 
 type Line = [number, number][];
@@ -171,11 +171,7 @@ export function SelectionCard({ count, box, onPlace, onDuplicate, onDelete, onDo
         <button type="button" className="ui-btn is-filled" onClick={onDuplicate}>
           Duplicate
         </button>
-        <button
-          type="button"
-          className="ui-btn is-filled is-danger is-apart ts-remove"
-          onClick={onDelete}
-        >
+        <button type="button" className="ui-btn is-filled is-danger ts-remove" onClick={onDelete}>
           Delete
         </button>
         <button type="button" className="ui-btn is-main ts-apply" onClick={onDone}>
@@ -183,7 +179,7 @@ export function SelectionCard({ count, box, onPlace, onDuplicate, onDelete, onDo
         </button>
       </Header>
       {box && (
-        <Beside className="ts-details" role="group" aria-label="Place and size">
+        <Details className="ts-details" role="group" aria-label="Place and size">
           <div className="ui-group">
             <div className="ui-pair">
               <NumberField
@@ -228,7 +224,7 @@ export function SelectionCard({ count, box, onPlace, onDuplicate, onDelete, onDo
               set={(v, live) => onPlace({ rotate: v }, live)}
             />
           </div>
-        </Beside>
+        </Details>
       )}
     </>
   );

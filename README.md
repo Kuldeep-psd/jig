@@ -2,7 +2,7 @@
 
 Prompting is a poor way to make things: Jig builds what you describe with a control for every part, so you can grab, drag and fine-tune it by hand.
 
-![A clock being drawn in Jig. Each part is a step in the sidebar, and the open part has its own knobs on the drawing.](docs/jig.png)
+![A clock being drawn in Jig. Each part is a step in the sidebar, and the open part has its knobs on the drawing and its values on the right.](docs/jig.png)
 
 In a workshop, a jig is a tool you build to make one particular part. Here the model builds it. Ask for a clock and you get a tool for the clock's face, with a knob on the drawing for its size and a slider for its rim. Drag until it looks right, then ask for the hands. The face is saved as a step, and the hands arrive with knobs of their own.
 

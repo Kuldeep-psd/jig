@@ -344,28 +344,16 @@ html:has(.in-root) {
 }
 /* No window here to attach to, so a tool's header and card stack */
 .in-card .ts-bar {
-  height: auto;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: none;
-  row-gap: 4px;
+  display: grid;
+  gap: 4px;
 }
-.in-card .ts-bar .ts-actions {
-  grid-area: auto;
-}
-.in-card .ts-about:empty,
-.in-card .ts-leader {
+.in-card .ts-about:empty {
   display: none;
-}
-.in-card .ts-about {
-  height: auto;
 }
 .in-card .ts-hint {
   white-space: normal;
 }
 .in-card .ts-details {
-  position: static;
-  width: auto;
-  max-height: none;
   margin-top: 8px;
   animation: none;
 }

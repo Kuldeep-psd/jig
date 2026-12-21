@@ -226,11 +226,11 @@ export default function Studio() {
       const back =
         opener.current?.isConnected && opener.current.closest(".ts-bar")
           ? (opener.current as HTMLElement)
-          : cardRef.current?.querySelector<HTMLElement>(".ts-bar .ts-actions [aria-expanded]");
+          : cardRef.current?.querySelector<HTMLElement>(".ts-modes [aria-expanded]");
       back?.focus({ preventScroll: true });
     }
     setArranging(false);
-    setDetail(detail === "more" || arranging ? undefined : null);
+    setDetail(undefined);
   };
   const drawControl = useRef<DrawControl>(null);
   const stepsRef = useRef<HTMLOListElement>(null);
@@ -476,7 +476,7 @@ export default function Studio() {
       setTrial((was) => {
         if (!size) return null;
         // The view holds still while an edge is dragged, so the edge stays under the pointer.
-        return { size, view: dragging && was ? was.view : { w: size.w * 1.25, h: size.h * 1.25 } };
+        return { size, view: dragging && was ? was.view : size };
       }),
     [],
   );
@@ -517,16 +517,16 @@ export default function Studio() {
   });
 
   // ---------- Drawing by hand ----------
-  function pickUp(kind: DrawKind, into = false) {
-    if (streaming || kept((now) => now.pickUp(kind, into))) return;
+  function pickUp(kind: DrawKind) {
+    if (streaming || kept((now) => now.pickUp(kind))) return;
     const openIsTool = !!active && isTool(active.program);
     svg?.scrollIntoView({ block: "nearest" }); // on a phone the card may have pushed the artboard away
     setDrawOpen(true);
     go(null);
     setPicked([]);
     setStatus("");
-    // A shape joins the open tool when asked to from its card, or when that tool has not been added yet.
-    setDrawing({ kind, into: openIsTool && (into || active.editing == null) });
+    // A shape joins a tool that has not been added yet. After that, each shape is a step of its own.
+    setDrawing({ kind, into: openIsTool && active.editing == null });
     if (active && !openIsTool) {
       keepSize();
       save();
@@ -648,7 +648,7 @@ export default function Studio() {
       )
         return;
       if (tagRef.current) tagRef.current.textContent = "";
-      if (t.part === inside || !several()) setDetail((d) => (d === "all" ? null : "all"));
+      if (t.part === inside || !several()) setDetail((d) => (d === "all" ? undefined : "all"));
       else go(t.part);
     },
   });
@@ -816,7 +816,7 @@ export default function Studio() {
         drawing ||
         sizing ||
         comparing ||
-        el.closest(".st-card-wrap, .st-over") ||
+        el.closest(".st-panel, .st-over") ||
         (!part && el.closest(".st-preview") && !el.closest("[data-backdrop]"))
       )
         return;
@@ -867,7 +867,7 @@ export default function Studio() {
         if (p.ids || e.shiftKey) return;
         // A click on empty canvas closes the details first, then zooms out.
         if (!(e.target as Element).closest(".st-preview")) {
-          if (detail) shut();
+          if (detail || arranging) shut();
           else if (inside) go(null);
         }
         return setPicked([]);
@@ -1053,14 +1053,12 @@ export default function Studio() {
     zoom: { part: inside, away, go, detail, show },
     sizing: trySize,
     resize,
-    addPart: (kind) => pickUp(kind, true),
     arrange: {
       on: arranging,
       toggle: () => {
         if (!arranging) putDown();
         go(null);
         setArranging(!arranging);
-        if (arranging) setDetail("more");
         if (!arranging) svg?.scrollIntoView({ block: "nearest" });
       },
       place: placed,
@@ -1745,9 +1743,7 @@ export default function Studio() {
           }
           ref={setStage}
         >
-          <div
-            className={layers.length || active || streaming || trial ? "st-art" : "st-art is-fresh"}
-          >
+          <div className="st-art">
             <div
               className={trial ? "st-board is-sizing" : "st-board"}
               data-inside={inside ? "" : undefined}
@@ -1854,65 +1850,74 @@ export default function Studio() {
             </div>
             {active && <div ref={setCompareEl} className="st-compare-layer" />}
           </div>
-          {active && (
-            <div
-              className="st-card-wrap"
-              ref={cardRef}
-              role="region"
-              aria-label={sizing ? "Canvas" : comparing ? "Options" : "Tool"}
-            >
-              <StudioContext.Provider value={host}>
-                <ThemeProvider mode="dark" darkTheme={JIG_DARK}>
-                  <Renderer
-                    key={active.key}
-                    response={active.program}
-                    library={library}
-                    initialState={active.state}
-                    isStreaming={streaming}
-                    onStateUpdate={track}
-                  />
-                </ThemeProvider>
-              </StudioContext.Provider>
-            </div>
-          )}
-          {group.length > 0 && (
-            <div className="st-card-wrap" role="region" aria-label="Selection">
-              <SelectionCard
-                key={grip}
-                count={group.length}
-                box={groupBox}
-                onPlace={(p, live) => {
-                  if (!still) return;
-                  const place = { ...still, ...p };
-                  if (live) setMoving({ ids: group.map((l) => l.id), place });
-                  else if (JSON.stringify(place) === JSON.stringify(still)) setMoving(null);
-                  else moveGroup(place); // unchanged
-                }}
-                onDuplicate={duplicateGroup}
-                onDelete={() => {
-                  focusStep(layers.findLast((l) => !group.includes(l)));
-                  removeGroup();
-                }}
-                onDone={() => {
-                  focusStep(group[group.length - 1]);
-                  setPicked([]);
-                }}
-              />
-            </div>
-          )}
-          {streaming && !refining && (
-            <div className="st-card-wrap is-placeholder">
-              <Header
-                name={job.text}
-                where={<h2 className="ui-title ts-card-title">{job.text}</h2>}
-                about={progress || <p className="ui-note ts-busy">{busy}…</p>}
+          <aside className="st-panel" aria-label="What is open">
+            {active && (
+              <div
+                className="st-card-wrap"
+                ref={cardRef}
+                role="region"
+                aria-label={sizing ? "Canvas" : comparing ? "Options" : "Tool"}
               >
-                <button type="button" className="ui-btn is-filled ts-cancel" onClick={close}>
-                  Stop
-                </button>
-              </Header>
-            </div>
-          )}
+                <StudioContext.Provider value={host}>
+                  <ThemeProvider mode="dark" darkTheme={JIG_DARK}>
+                    <Renderer
+                      key={active.key}
+                      response={active.program}
+                      library={library}
+                      initialState={active.state}
+                      isStreaming={streaming}
+                      onStateUpdate={track}
+                    />
+                  </ThemeProvider>
+                </StudioContext.Provider>
+              </div>
+            )}
+            {group.length > 0 && (
+              <div className="st-card-wrap" role="region" aria-label="Selection">
+                <SelectionCard
+                  key={grip}
+                  count={group.length}
+                  box={groupBox}
+                  onPlace={(p, live) => {
+                    if (!still) return;
+                    const place = { ...still, ...p };
+                    if (live) setMoving({ ids: group.map((l) => l.id), place });
+                    else if (JSON.stringify(place) === JSON.stringify(still)) setMoving(null);
+                    else moveGroup(place); // unchanged
+                  }}
+                  onDuplicate={duplicateGroup}
+                  onDelete={() => {
+                    focusStep(layers.findLast((l) => !group.includes(l)));
+                    removeGroup();
+                  }}
+                  onDone={() => {
+                    focusStep(group[group.length - 1]);
+                    setPicked([]);
+                  }}
+                />
+              </div>
+            )}
+            {streaming && !refining && (
+              <div className="st-card-wrap is-placeholder">
+                <Header
+                  name={job.text}
+                  where={<h2 className="ui-title ts-card-title">{job.text}</h2>}
+                  about={progress || <p className="ui-note ts-busy">{busy}…</p>}
+                >
+                  <button type="button" className="ui-btn is-filled ts-cancel" onClick={close}>
+                    Stop
+                  </button>
+                </Header>
+              </div>
+            )}
+            {!active && !streaming && !group.length && (
+              <p className="ui-note st-none">
+                {layers.length
+                  ? "Click a step, or its shape in the drawing, to open its tool here. Shift-click to pick several."
+                  : "The tool for each part opens here."}
+              </p>
+            )}
+          </aside>
           <span ref={tagRef} className="ui-tag st-part-tag" aria-hidden="true" />
         </div>
 
@@ -1999,7 +2004,12 @@ export default function Studio() {
             {failed && status && <Icon d={ICONS.alert} size={14} />}
             {status ||
               (drawing ? (
-                DRAW_TOOLS.find((t) => t.kind === drawing.kind)?.hint
+                [
+                  drawing.into && `Drawing into ${titleIn(active?.program ?? "", "this tool")}.`,
+                  DRAW_TOOLS.find((t) => t.kind === drawing.kind)?.hint,
+                ]
+                  .filter(Boolean)
+                  .join(" ")
               ) : !streaming && offered ? (
                 <>
                   {offered.say}

@@ -50,23 +50,15 @@ import {
   type Place,
   type Pt,
 } from "./geometry";
-import { Beside } from "./beside";
-import { DRAW_ICONS, Icon, ICONS, KNOB, KNOB_EDGE, KNOB_HI, PipFace } from "./look";
-import {
-  DRAW_KINDS,
-  assumptions,
-  controlParts,
-  isBackground,
-  pathLines,
-  type DrawKind,
-} from "./program";
+import { Details } from "./details";
+import { Icon, ICONS, KNOB, KNOB_EDGE, KNOB_HI, PipFace } from "./look";
+import { DRAW_KINDS, assumptions, controlParts, isBackground, pathLines } from "./program";
 import { functions } from "./functions";
 import { Header } from "./header";
 import { NumberField } from "./number-field";
 
-/** The one card that is open: one knob's values, one panel control, every value here, what more can be done, nothing, or undefined until the person says (then only a part without knobs opens its own). */
-export type Detail =
-  { handle: number; link: string } | { panel: number } | "all" | "more" | null | undefined;
+/** What the panel shows: one knob's values, one control, or every value here. Undefined is the usual: what can't be dragged. */
+export type Detail = { handle: number; link: string } | { panel: number } | "all" | undefined;
 const linkOf = (d: Detail) => (d && typeof d === "object" && "link" in d ? d.link : undefined);
 // ---------- Host context: where a tool draws, and what Apply does ----------
 export type StudioHost = {
@@ -104,8 +96,6 @@ export type StudioHost = {
   /** Shows a size being tried out (held still while a knob is down), or null to go back. */
   sizing?: (size: Board | null, dragging?: boolean) => void;
   resize?: (size: Board) => void;
-  /** Starts drawing a shape that joins the open tool. */
-  addPart?: (kind: DrawKind) => void;
   /** Overview first: which part the person has gone into, if any, and whose details are open. `away` are knobs too far off to show from there. */
   zoom?: {
     part: string | null;
@@ -613,7 +603,13 @@ function useDrag(onMove: (x: number, y: number) => void, link?: string) {
       )
         return;
       from.current = null;
-      const [x, y] = toBoard(host.handleLayer, e);
+      // A knob stops short of the panel, or it could not be taken back. A canvas edge comes back by itself.
+      const panel = host.handleLayer
+        .closest(".st-stage:not(:has(.is-sizing))")
+        ?.querySelector(".st-panel")
+        ?.getBoundingClientRect();
+      const clientX = panel?.width ? Math.min(e.clientX, panel.left - 16) : e.clientX;
+      const [x, y] = toBoard(host.handleLayer, { clientX, clientY: e.clientY });
       onMove(x, y);
     },
     onPointerUp: (e: RPointerEvent<SVGElement>) => {
@@ -624,7 +620,9 @@ function useDrag(onMove: (x: number, y: number) => void, link?: string) {
         open = host?.zoom?.detail;
       setActive(false);
       if (handle)
-        host?.zoom?.show(linkOf(open) === link ? null : { handle: Number(handle), link: link! });
+        host?.zoom?.show(
+          linkOf(open) === link ? undefined : { handle: Number(handle), link: link! },
+        );
     },
     onPointerCancel: () => setActive(false),
   };
@@ -1728,16 +1726,7 @@ function Arrange() {
   const p = a.place;
   return (
     <div className="ui-group">
-      <button
-        type="button"
-        className="ui-btn is-row ts-fold"
-        aria-expanded={a.on}
-        onClick={a.toggle}
-      >
-        <span>Move, resize, rotate</span>
-        <Icon d={ICONS.chevron} size={16} />
-      </button>
-      {a.on && p && (
+      {p && (
         <>
           <div className="ui-pair">
             <NumberField label="X" value={p.cx + p.x} set={(v) => a.set({ ...p, x: v - p.cx })} />
@@ -1761,7 +1750,7 @@ function Arrange() {
           </div>
         </>
       )}
-      {a.on && host.editing && (
+      {host.editing && (
         <div className="ui-row">
           <button
             type="button"
@@ -1911,21 +1900,15 @@ const Tool = defineComponent({
           : knobs.filter((h) => h.left && !z?.away.includes(h.i)),
       panel = here(props.panel, changes?.panel, [], changes?.shows),
       controls = panel.filter((c) => c.on);
-    // Details on demand: one knob's, or everything here. A part with no knob to click opens its own.
-    const detail =
-        z?.detail === undefined ? (!handles.length && controls.length ? "all" : null) : z.detail,
+    // What can't be dragged is always there. A knob's numbers come when it is clicked, or all of them with Values.
+    const detail = z?.detail ?? "panel",
       knob = detail && typeof detail === "object" && "link" in detail ? detail : null,
       only = detail && typeof detail === "object" && "panel" in detail ? detail.panel : null;
-    const rows =
-        detail === "more"
-          ? []
-          : !z || detail === "all"
-            ? handles
-            : handles.filter((h) => h.i === knob?.handle),
+    const rows = !z || detail === "all" ? handles : handles.filter((h) => h.i === knob?.handle),
       open =
         !z ||
         ((!!rows.length ||
-          (detail === "all" && !!controls.length) ||
+          ((detail === "all" || detail === "panel") && !!controls.length) ||
           controls.some((c) => c.i === only)) &&
           !host.arrange?.on &&
           !!(host.handleLayer || host.streaming));
@@ -1992,7 +1975,7 @@ const Tool = defineComponent({
               disabled={host.streaming || (!host.handleLayer && !host.arrange?.on)}
               onClick={() => {
                 z?.go(a.on ? null : a.to);
-                z?.show(a.on ? null : a.d);
+                z?.show(a.on ? undefined : a.d);
               }}
             >
               {a.says}
@@ -2004,7 +1987,6 @@ const Tool = defineComponent({
           {hint}
         </p>
       ) : null;
-    const menu = !!z && !host.streaming && (detail === "more" || !!host.arrange?.on);
     // In the names, the second click of a double click lands on whatever has moved under the pointer, so it counts for nothing.
     return (
       <>
@@ -2027,7 +2009,12 @@ const Tool = defineComponent({
         {host.handleLayer &&
           createPortal(
             handles.map((h) => (
-              <g key={h.i} data-handle={h.i} data-own={h.own || undefined}>
+              <g
+                key={h.i}
+                data-handle={h.i}
+                data-own={h.own || undefined}
+                data-open={h.i === knob?.handle || undefined}
+              >
                 {renderNode(h.node)}
               </g>
             )),
@@ -2036,6 +2023,37 @@ const Tool = defineComponent({
         <Header
           name={title}
           about={about}
+          modes={
+            z &&
+            !arriving && (
+              <>
+                <button
+                  type="button"
+                  className="ui-btn is-filled"
+                  aria-expanded={detail === "all" && open}
+                  disabled={host.streaming || !(handles.length || host.arrange?.on)}
+                  onClick={() => {
+                    const back = !!host.arrange?.on;
+                    if (back) host.arrange?.toggle();
+                    z.show(!back && detail === "all" && open ? undefined : "all");
+                  }}
+                >
+                  Values
+                </button>
+                {host.arrange && (
+                  <button
+                    type="button"
+                    className="ui-btn is-filled"
+                    aria-expanded={host.arrange.on}
+                    disabled={host.streaming}
+                    onClick={host.arrange.toggle}
+                  >
+                    Position
+                  </button>
+                )}
+              </>
+            )
+          }
           where={
             <>
               <h2 className="ui-title ts-card-title" title={title}>
@@ -2053,6 +2071,12 @@ const Tool = defineComponent({
                   title
                 )}
               </h2>
+              {many && (
+                <div className="ui-label st-label ts-count" aria-hidden="true">
+                  <span>Parts</span>
+                  <span>{shown.length}</span>
+                </div>
+              )}
               {many && (
                 <ul ref={where} className="ts-parts ui-fade-x" aria-label="Parts">
                   {parts.map((n, i) => {
@@ -2115,46 +2139,17 @@ const Tool = defineComponent({
             </>
           }
         >
-          {z && !arriving && (
-            <button
-              type="button"
-              className="ui-btn is-filled ts-cancel"
-              aria-expanded={detail === "all" && open}
-              disabled={host.streaming || host.arrange?.on || !(handles.length + controls.length)}
-              onClick={() => z.show(detail === "all" && open ? null : "all")}
-            >
-              Values
-            </button>
-          )}
-          {z && !arriving && host.addPart && (
-            <button
-              type="button"
-              className="ui-btn is-filled ts-cancel"
-              aria-expanded={menu}
-              disabled={host.streaming}
-              onClick={() => {
-                if (host.arrange?.on) host.arrange.toggle();
-                z.show(menu ? undefined : "more");
-              }}
-            >
-              More
-            </button>
-          )}
           {host.editing && !host.streaming && host.remove && (
             <button
               type="button"
-              className="ui-btn is-filled is-danger is-apart ts-remove"
+              className="ui-btn is-filled is-danger ts-remove"
               onClick={host.remove}
             >
               Delete
             </button>
           )}
           {(host.streaming || !host.editing) && (
-            <button
-              type="button"
-              className="ui-btn is-filled is-apart ts-cancel"
-              onClick={host.cancel}
-            >
+            <button type="button" className="ui-btn is-filled ts-cancel" onClick={host.cancel}>
               {host.streaming ? "Stop" : "Discard"}
             </button>
           )}
@@ -2175,19 +2170,11 @@ const Tool = defineComponent({
           </button>
         </Header>
         {!arriving && (
-          <Beside
+          <Details
             className="ts-details"
             role="group"
             aria-label={inside < 0 ? "Values" : `${partName(parts[inside], inside)} values`}
             hidden={!open}
-            at={
-              knob
-                ? () =>
-                    document.querySelector(
-                      `.st-handles [data-knob="${CSS.escape(knob.link)}"] .ts-hit`,
-                    )
-                : undefined
-            }
           >
             {rows.length > 0 && (
               <div className="ui-group ts-values" inert={host.streaming}>
@@ -2211,34 +2198,12 @@ const Tool = defineComponent({
                 ))}
               </div>
             )}
-          </Beside>
+          </Details>
         )}
-        {menu && (
-          <Beside className="ts-more">
-            {host.addPart && (
-              <div className="ui-group">
-                <span className="ui-label">Draw into this</span>
-                <div className="ui-tools" role="group" aria-label="Draw into this">
-                  {DRAW_KINDS.map((k, i) => (
-                    <button
-                      key={k}
-                      type="button"
-                      className={`ui-btn is-icon${i === 2 ? " is-after-gap" : ""}`}
-                      aria-label={`Add with ${k}`}
-                      title={k[0].toUpperCase() + k.slice(1)}
-                      onClick={() => {
-                        z?.show(undefined);
-                        host.addPart?.(k);
-                      }}
-                    >
-                      <Icon d={DRAW_ICONS[k]} size={18} />
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+        {!!z && !host.streaming && host.arrange?.on && (
+          <Details className="ts-more" role="group" aria-label="Position">
             <Arrange />
-          </Beside>
+          </Details>
         )}
       </>
     );
@@ -2516,7 +2481,7 @@ const Canvas = defineComponent({
             )}
           </button>
         </Header>
-        <Beside className="ts-details" role="group" aria-label="Size">
+        <Details className="ts-details" role="group" aria-label="Size">
           <div className="ts-sizes" role="group" aria-label="Ratios">
             {SIZES.map(([name, sw, sh]) => (
               <button
@@ -2541,7 +2506,7 @@ const Canvas = defineComponent({
               Swap sides
             </button>
           </div>
-        </Beside>
+        </Details>
       </>
     );
   },

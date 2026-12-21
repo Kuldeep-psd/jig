@@ -1,23 +1,10 @@
 /* How Jig's parts share the window. What each one looks like is in base.css.
-   Every reply, whatever the model made, is the same four things, each with a place of its own, so none can cover another:
-   the header (where you are, what is true of it, what you can do), the art, the card about one thing in it, and the prompt.
-   Together they are one block: the header and the prompt are exactly as wide as the paper and its card. The card's place is kept
-   while it is closed, so the paper never moves or changes size when one opens. A line joins the card to its knob. */
-@property --paper {
-  syntax: "<length>";
-  inherits: true;
-  initial-value: 0px;
-}
-@property --block {
-  syntax: "<length>";
-  inherits: true;
-  initial-value: 0px;
-}
+   Five places, each with one job, and none of them moves or changes size with what is open:
+   the rail on the left is the drawing and its steps, the tools draw by hand, the paper is in the middle, the prompt is under it,
+   and the panel on the right is whatever is open: its name and parts, its values, and what you can do with it. */
 .st-root {
   --rail: 240px;
-  --card: 220px;
-  --head: 76px;
-  --dock: 88px;
+  --panel: 264px;
   display: grid;
   grid-template-columns: var(--rail) minmax(0, 1fr);
   height: 100dvh;
@@ -185,72 +172,46 @@
   margin-top: auto;
 }
 
-/* ---------- The window: tools, then one column the header, the art and the prompt all centre on ---------- */
+/* ---------- The window: the tools, the paper over the prompt, and the panel ---------- */
 .st-main {
-  container-type: size;
   position: relative;
   display: grid;
-  grid-template-columns: 48px minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) var(--panel);
   grid-template-rows: minmax(0, 1fr) auto;
   gap: var(--g3);
   min-width: 0;
   min-height: 0;
-  padding: var(--g3);
+  padding-left: var(--g3);
   background: var(--stage);
-}
-.st-main > * {
-  --room: calc(100cqw - 48px - var(--g3));
-  --beside: calc(var(--card) + var(--g3));
-  --paper: max(
-    0px,
-    min(
-      var(--room) - var(--beside),
-      (100cqh - var(--head) - var(--dock) - 2 * var(--g3)) * var(--ratio)
-    )
-  );
-  --block: clamp(min(640px, var(--room)), var(--paper) + var(--beside), var(--room));
 }
 .st-tools {
   grid-area: 1 / 1;
   align-self: center;
   z-index: 2;
 }
-/* Its margins are part of it, so a drag can start beside the paper */
+/* Everything but the tools and the prompt, so a drag can start beside the paper */
 .st-stage {
-  grid-area: 1 / 2;
-  padding-inline: calc((var(--room) - var(--block)) / 2);
+  grid-area: 1 / 2 / -1 / -1;
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: var(--head) minmax(0, 1fr);
-  gap: var(--g3);
+  grid-template: subgrid / subgrid;
   min-width: 0;
   min-height: 0;
 }
-.st-ask {
-  grid-area: 2 / 2;
-  justify-self: center;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: var(--block);
-  min-width: 0;
-}
 .st-art {
-  grid-row: 2;
+  --above: 24px;
+  grid-area: 1 / 1;
   container-type: size;
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, max-content) var(--card);
-  gap: var(--g3);
-  justify-content: center;
-  align-items: center;
+  place-items: center;
   min-width: 0;
   min-height: 0;
+  padding: var(--above) 8px 8px;
 }
 .st-board {
   position: relative;
-  width: min(var(--paper), 100cqh * var(--ratio));
+  width: min(100cqw, 100cqh * var(--ratio));
   aspect-ratio: var(--ratio);
   background: #fff;
   border-radius: 4px;
@@ -259,28 +220,142 @@
   user-select: none;
   color: var(--paper-ink);
 }
-.st-art.is-fresh {
-  grid-template-columns: minmax(0, max-content);
-} /* nothing made yet, so no card to keep a place for */
-.st-card-wrap {
-  grid-area: 1 / 1;
+.st-ask {
+  grid-area: 2 / 2;
+  z-index: 1;
+  justify-self: center;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(100%, 720px);
   min-width: 0;
-} /* one cell: the waiting header and the arriving one are both here for a moment */
+  margin-bottom: var(--g3);
+}
 .ts-bar:focus {
   outline: none;
 }
 .st-card-wrap :has(.ts-bar) {
   display: contents;
-} /* placed by the window, not by the theme's wrapper */
+} /* placed by the panel, not by the theme's wrapper */
 
-/* ---------- Header: two lines on the left, what you can do on the right ---------- */
+/* ---------- Panel: what is open, from its name at the top to what you can do at the foot ---------- */
+@media (min-width: 900px) {
+  .st-panel {
+    --foot: calc(var(--c) + 2 * var(--g3));
+    grid-area: 1 / 2 / -1 / -1;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: var(--g3) 8px var(--foot);
+    border-left: 1px solid var(--line);
+    background: var(--ground);
+  }
+  .st-card-wrap {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    min-height: 0;
+  }
+  /* The panel is the surface, so what stands in it has none of its own */
+  .st-panel .ui-surface {
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .st-panel .ts-bar {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  .st-panel .ts-where {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .st-panel .ts-card-title {
+    max-width: 100%;
+    line-height: var(--c);
+  }
+  .st-panel .ts-card-title:not(:has(button)) {
+    padding: 0 8px;
+  }
+  .st-panel .ts-where .ui-btn:not(.ts-out) {
+    width: 100%;
+    justify-content: flex-start;
+    padding: 0 8px;
+  }
+  /* Its parts, listed under its name like the steps under the drawing */
+  .st-panel .ts-parts {
+    flex: none;
+    flex-direction: column;
+    align-items: stretch;
+    max-height: 30vh;
+    overflow: hidden auto;
+    mask-image: none;
+    scrollbar-width: thin;
+    scrollbar-color: var(--fill-3) transparent;
+  }
+  .st-panel .ts-about {
+    align-items: stretch;
+  }
+  .st-panel .ts-about:has(> .ts-hint) {
+    margin-top: calc(-1 * var(--g3)); /* it belongs to the name above it */
+  }
+  .st-panel .ts-about > .ts-hint {
+    padding: 0 8px;
+    white-space: normal;
+  }
+  .st-panel .ts-assumed {
+    flex-wrap: wrap;
+    overflow: visible;
+    mask-image: none;
+  }
+  .st-panel .ts-assumed > span {
+    width: 100%;
+    margin: 0;
+    padding: 0 8px 4px;
+  }
+  .st-panel .ts-assumed .ui-btn {
+    max-width: 100%;
+  }
+  .st-panel .ts-progress {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 0 8px;
+  }
+  .st-panel .ts-modes {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: var(--g1);
+  }
+  .st-panel .ts-details,
+  .st-panel .ts-more {
+    min-height: 0;
+  }
+  .st-panel .ts-actions {
+    position: absolute;
+    inset: auto 8px var(--g3);
+  }
+  .st-panel .ts-actions .ui-btn {
+    flex: 1 1 auto;
+    padding: 0 8px;
+  }
+  .st-panel .ts-apply {
+    flex: 1 1 50%;
+  }
+}
+.st-none {
+  padding: 6px 8px;
+  white-space: normal;
+}
+
+/* ---------- Header: where you are, what is true of it, and what you can do ---------- */
 .ts-bar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: var(--c) var(--c-s);
-  gap: var(--g1) var(--g3);
-  align-items: center;
-  height: var(--head);
   animation: st-card-in 220ms var(--ease-out);
 }
 .ts-where,
@@ -293,20 +368,15 @@
   gap: var(--g1);
   min-width: 0;
 }
-.ts-about {
-  grid-row: 2;
-  height: var(--c-s);
-}
 /* Words start where the words in a button start */
 .ts-about > .ui-note,
 .ts-assumed > span,
 .ts-progress {
   padding-left: 12px;
 }
-/* The whole's name is the way back to it, so it stays put while the parts scroll past */
+/* The whole's name is the way back to it */
 .ts-card-title {
   flex: none;
-  max-width: min(55%, 220px);
 }
 .ts-card-title .ui-btn {
   max-width: 100%;
@@ -366,16 +436,9 @@
   line-height: 16px;
 }
 .ts-actions {
-  grid-area: 1 / 2 / -1;
   display: flex;
   align-items: center;
   gap: var(--g1);
-}
-.ts-actions .is-apart:not(:first-child) {
-  margin-left: 8px;
-}
-.ts-apply {
-  max-width: 176px;
 }
 .ts-apply:disabled {
   cursor: progress;
@@ -421,13 +484,9 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- Card: one at a time, beside the paper and level with what it is about ---------- */
+/* ---------- Values ---------- */
 .ts-details,
 .ts-more {
-  position: absolute;
-  z-index: 3;
-  width: var(--card);
-  max-height: calc(100% - var(--head) - var(--g3));
   overscroll-behavior: contain;
   animation:
     ts-detail-in 140ms var(--ease-out),
@@ -442,21 +501,6 @@
 .ts-panel[inert] {
   opacity: 0.5;
 }
-.ts-leader {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  pointer-events: none;
-  fill: none;
-  stroke-width: 1.5;
-}
-.st-stage:has([data-flying]) :is(.ts-details, .ts-leader) {
-  opacity: 0;
-  pointer-events: none;
-} /* not visibility: that would take the focus from the box being typed in */
 @keyframes st-card-in {
   from {
     opacity: 0;
@@ -476,25 +520,16 @@
 .ts-more .ui-tools .is-after-gap {
   margin: 0;
 }
-.ts-more .ui-tools .is-after-gap::before {
-  display: none;
-}
 .ts-glyph {
   flex: none;
   fill: var(--knob-text);
 }
-.ts-fold,
 .ts-points summary {
   list-style: none;
 }
-.ts-fold svg {
-  margin-left: auto;
-}
-.ts-fold svg,
 .ts-points summary svg {
   transition: rotate 180ms var(--ease-out);
 }
-.ts-fold[aria-expanded="true"] svg,
 .ts-points[open] summary svg {
   rotate: 90deg;
 }
@@ -751,6 +786,7 @@
 }
 .st-board.is-sizing > svg {
   border-radius: 0;
+  overflow: visible; /* it grows past its place until the edge is let go */
 }
 .st-over,
 .st-draw,
@@ -843,6 +879,7 @@
     transform: scale(1.15);
   }
 }
+.st-handles [data-open] .ts-knob,
 .ts-knob.is-linked {
   filter: drop-shadow(0 0 2px var(--knob)) drop-shadow(0 0 12px rgb(91 75 255 / 0.9));
 }
@@ -878,7 +915,7 @@
   opacity: 0.22;
 }
 .st-preview [data-part]:not(:only-child) {
-  cursor: zoom-in;
+  cursor: pointer;
 }
 .st-preview [data-part]:not(:only-child):not([data-backdrop]):hover {
   filter: drop-shadow(0 0 0.75px var(--knob)) drop-shadow(0 0 4px rgb(91 75 255 / 0.45));
@@ -967,7 +1004,7 @@
 /* ---------- Compare: options side by side where the paper was ---------- */
 .st-compare-layer {
   position: absolute;
-  inset: 0;
+  inset: var(--above) 8px 8px;
   display: flex;
   align-items: safe center;
   justify-content: center;
@@ -1237,11 +1274,15 @@
 @media (max-width: 1279px) {
   .st-root {
     --rail: 200px;
+    --panel: 232px;
   }
 }
 
-/* ---------- Phone: the same four things, one under the other. The card's place is below the paper ---------- */
+/* ---------- Phone: the same places, one under the other. The values stand below the paper ---------- */
 @media (max-width: 899px) {
+  .ts-count {
+    display: none;
+  }
   .st-root {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 52px minmax(0, 1fr);
@@ -1319,13 +1360,9 @@
     gap: 8px;
     padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
   }
-  .st-main > * {
-    --block: 100%;
-  }
   .st-stage {
     grid-area: 1 / 1;
-    padding: 0;
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
     gap: 8px;
   }
   .st-stage.has-card {
@@ -1357,48 +1394,68 @@
   .st-ask {
     grid-area: 3 / 1;
     width: 100%;
+    margin: 0;
   }
-  .st-art,
-  .st-art.is-fresh {
-    grid-template-columns: minmax(0, 1fr);
-    justify-items: center;
+  .st-art {
+    --above: 0px;
+    grid-area: 2 / 1;
+    padding: 0;
   }
-  .st-board {
-    width: min(100cqw, 100cqh * var(--ratio));
+  .st-compare-layer {
+    inset: 0;
   }
+  .st-panel,
   .st-card-wrap {
     display: contents;
   }
+  .st-none {
+    display: none;
+  }
   .ts-bar {
     grid-row: 1;
-    height: auto;
-    grid-template-columns: minmax(0, 1fr);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
     grid-template-rows: var(--c) var(--c-s) var(--c);
+    gap: var(--g1);
+    align-items: center;
+  }
+  .ts-where,
+  .ts-about {
+    grid-column: 1 / -1;
+  }
+  .ts-about {
+    grid-row: 2;
+    height: var(--c-s);
+  }
+  .ts-card-title {
+    max-width: min(55%, 220px);
+  }
+  .ts-modes {
+    grid-area: 3 / 1;
+    display: flex;
+    gap: var(--g1);
   }
   .ts-actions {
-    grid-area: 3 / 1;
+    grid-area: 3 / 2;
   }
-  .ts-actions .ui-btn {
+  .ts-bar:not(:has(.ts-modes)) .ts-actions {
+    grid-column: 1 / -1;
+  }
+  :is(.ts-modes, .ts-actions) .ui-btn {
     flex: 0 1 auto;
     padding: 0 10px;
   }
   .ts-actions .ts-apply {
     flex: 1 1 0;
-    max-width: none;
   }
   .ts-progress li:not(.is-now) {
     display: none;
   }
   .ts-details,
   .ts-more {
-    position: static;
     grid-row: 3;
     align-self: start;
-    width: auto;
     max-height: 100%;
-  }
-  .ts-leader {
-    display: none;
   }
   .st-main:has(.has-card) .st-pip[data-mode="asleep"] {
     opacity: 0;
@@ -1451,6 +1508,7 @@
   .ts-bar {
     grid-template-rows: var(--c) var(--c);
   }
+  .ts-modes,
   .ts-actions {
     grid-row: 2;
   }
@@ -1542,7 +1600,6 @@
     left: 35%;
   }
   .st-board,
-  .ts-fold svg,
   .ts-points summary svg,
   .st-layer,
   .st-preview [data-part] {
