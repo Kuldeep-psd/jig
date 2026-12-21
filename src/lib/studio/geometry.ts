@@ -44,11 +44,29 @@ export function pull(
     k = len > most ? most / len : 1;
   return [dx * k, dy * k];
 }
-/** SVG path data through the points. */
-export function shapePath(pts: Pt[], closed: boolean, smooth: boolean) {
+/** Point i as an arc of this radius, or less where its sides are too short for it. */
+function corner(pts: Pt[], i: number, radius: number) {
+  const n = pts.length,
+    p = pts[i],
+    [a, b] = [pts[(i - 1 + n) % n], pts[(i + 1) % n]].map((q) => {
+      const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      return { x: (q[0] - p[0]) / len, y: (q[1] - p[1]) / len, len };
+    });
+  const tan = Math.tan(Math.acos(Math.max(-1, Math.min(1, a.x * b.x + a.y * b.y))) / 2),
+    back = Math.min(radius / tan, a.len / 2, b.len / 2);
+  if (!(back > 0.01) || tan > 1000) return `${p[0]} ${p[1]}`; // two points in one place, or no corner at all
+  const r = back * tan,
+    sweep = a.x * b.y - a.y * b.x < 0 ? 1 : 0;
+  return `${p[0] + a.x * back} ${p[1] + a.y * back} A ${r} ${r} 0 0 ${sweep} ${p[0] + b.x * back} ${p[1] + b.y * back}`;
+}
+/** SVG path data through the points. `round` is a radius for the corners of a straight-sided one. */
+export function shapePath(pts: Pt[], closed: boolean, smooth: boolean, round = 0) {
   if (pts.length < 2) return "";
-  if (!smooth && !pts.some(hasCurve))
-    return `M ${pts.map((p) => `${p[0]} ${p[1]}`).join(" L ")}${closed ? " Z" : ""}`;
+  if (!smooth && !pts.some(hasCurve)) {
+    const rounds = (i: number) =>
+      round > 0 && (closed ? pts.length > 2 : i > 0 && i < pts.length - 1);
+    return `M ${pts.map((p, i) => (rounds(i) ? corner(pts, i, round) : `${p[0]} ${p[1]}`)).join(" L ")}${closed ? " Z" : ""}`;
+  }
   const n = pts.length,
     kind = { closed, smooth };
   let d = `M ${pts[0][0]} ${pts[0][1]}`;

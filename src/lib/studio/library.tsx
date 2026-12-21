@@ -186,7 +186,7 @@ const Ellipse = defineComponent({
 const Polygon = defineComponent({
   name: "Polygon",
   description:
-    "A regular shape with straight sides: 3 is a triangle, 5 a pentagon, 6 a hexagon. r is the distance from cx,cy to its corners. The first corner points straight up; turn rotates it, in degrees. Give sides a $variable and a CountHandle.",
+    "A regular shape with straight sides: 3 is a triangle, 5 a pentagon, 6 a hexagon. r is the distance from cx,cy to its corners. The first corner points straight up; turn rotates it, in degrees; round is the radius of its corners. Give sides a $variable and a CountHandle.",
   props: z.object({
     cx: z.number(),
     cy: z.number(),
@@ -194,19 +194,25 @@ const Polygon = defineComponent({
     sides: z.number(),
     ...paint,
     turn: z.number().optional(),
+    round: z.number().optional(),
   }),
   component: ({ props }) => {
     const sides = Math.min(100, Math.max(3, Math.round(num(props.sides, 3))));
     return (
-      <polygon
-        points={Array.from({ length: sides }, (_, i) =>
-          polar(
-            num(props.cx),
-            num(props.cy),
-            Math.max(0, num(props.r)),
-            num(props.turn) + (i * 360) / sides,
-          ).join(),
-        ).join(" ")}
+      <path
+        d={shapePath(
+          Array.from({ length: sides }, (_, i) => [
+            ...polar(
+              num(props.cx),
+              num(props.cy),
+              Math.max(0, num(props.r)),
+              num(props.turn) + (i * 360) / sides,
+            ),
+          ]),
+          true,
+          false,
+          num(props.round),
+        )}
         {...paintAttrs(props, true)}
       />
     );
@@ -337,18 +343,19 @@ const Bar = defineComponent({
 const Shape = defineComponent({
   name: "Shape",
   description:
-    "An outline through points [[x,y], ...]: closed makes a filled shape, smooth curves it through the points. A point may carry its own curve handle, [x, y, dx, dy]; [x, y, 0, 0] is a sharp corner. Bind points to a $variable and give it a PointsHandle so the person shapes it by hand. For leaves, blobs, mountains, letters, any free form.",
+    "An outline through points [[x,y], ...]: closed makes a filled shape, smooth curves it through the points. A point may carry its own curve handle, [x, y, dx, dy]; [x, y, 0, 0] is a sharp corner. round is a radius for the corners when smooth is off. Bind points to a $variable and give it a PointsHandle so the person shapes it by hand. For leaves, blobs, mountains, letters, any free form.",
   props: z.object({
     points: z.array(z.array(z.number())),
     closed: z.boolean().optional(),
     smooth: z.boolean().optional(),
     ...paint,
+    round: z.number().optional(),
   }),
   component: ({ props }) => {
     const closed = props.closed ?? true;
     return (
       <path
-        d={shapePath(toPts(props.points), closed, !!props.smooth)}
+        d={shapePath(toPts(props.points), closed, !!props.smooth, num(props.round))}
         {...paintAttrs(props, closed)}
         strokeLinejoin="round"
         strokeLinecap="round"
@@ -2799,7 +2806,7 @@ export const promptOptions = {
     "Every value the person will want to adjust is a $variable with a sensible default, and the preview shapes read those $variables so the preview moves live.",
     "Spatial values (position, size, radius, angle, length, count around a centre, the points of a free form) get a handle on the artboard, placed on the thing it changes. Put in panel only what cannot be dragged: the part's colour, a style, words. Expose only what matters for this step.",
     "Place each knob where its effect shows: work out its position at the default values and check that it lands on the edge it moves, on the artboard, at least 40 from every other knob. A width or thickness uses WidthHandle centred on that part; never measure one from 500,500, which leaves the knob in the middle of the drawing. A CountHandle ring sits just outside or just inside the parts it counts and follows their size. Choose min and max so the part stays on the artboard. The frame round every tool already turns the whole part about its middle, so add an angle knob only when they ask for one or the part turns about another point, like a clock hand.",
-    "A triangle, pentagon, hexagon or any other regular shape with straight sides is one Polygon, its fill and its outline in the same call. Its number of sides is always a $variable with a CountHandle from 3 to 12 (higher when they ask for more sides), on a ring at 0.6 of its radius, even when they named the shape, so they can try others; its RadiusHandle takes -360 / $sides as at, plus its turn if it has one, which keeps that knob on a corner. A square is a Rect with one $side for both its width and height, sized by WidthHandle($side, 500, 500, 90). Making a round part into one swaps its Circle for a Polygon and keeps its other $variables and knobs. Never build one from triangles, and never draw a shape's fill and its outline as two shapes that have to match.",
+    `A triangle, pentagon, hexagon or any other regular shape with straight sides is one Polygon, its fill and its outline in the same call. Its number of sides is always a $variable with a CountHandle from 3 to 12 (higher when they ask for more sides), on a ring at 0.6 of its radius, even when they named the shape, so they can try others; its RadiusHandle takes -360 / $sides as at, plus its turn if it has one, which keeps that knob on a corner. A square is a Rect with one $side for both its width and height, sized by WidthHandle($side, 500, 500, 90). Making a round part into one swaps its Circle for a Polygon and keeps its other $variables and knobs. To round its corners, keep the Polygon and set round to a $round with LengthHandle($round, @PolarX(cx, $r, 360 / $sides), @PolarY(cy, $r, 360 / $sides), 360 / $sides + 180, "Corner rounding", 0, $r * 0.5), starting at about 60; a Shape with straight sides rounds the same way and a Rect by its rx. Never build one from triangles or petals, and never draw a shape's fill and its outline as two shapes that have to match.`,
     "For a free form, keep its points in a $variable list, draw it with Shape and give it a PointsHandle. Use 4 to 10 points. If it is symmetric, draw one half inside Mirror so both halves follow.",
     'Bind handles and controls to bare $variables, e.g. AngleHandle($tilt, 500, 500, 300, "Tilt"). An expression in a bound slot cannot be dragged, and neither can an item of a list ($p[0]): give a point its own two $variables ($px, $py) with PointHandle, or keep several in one list with PointsHandle.',
     "Build on the existing drawing: scene gives where each step and the open tool really are (measured boxes and centres, in artboard units), so place new parts against those; a layer's state holds the values the person set. Never redraw an existing layer, except the open tool when you are changing it. Draw only what was asked: no sky, ground or background of your own.",

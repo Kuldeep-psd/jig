@@ -355,6 +355,61 @@ check(
     );
 }
 
+// ---------- Rounded corners ----------
+{
+  const square = [
+    [0, 0],
+    [100, 0],
+    [100, 100],
+    [0, 100],
+  ];
+  for (const [name, got, want] of [
+    [
+      "a square",
+      shapePath(square, true, false, 10),
+      "M 0 10 A 10 10 0 0 1 10 0 L 90 0 A 10 10 0 0 1 100 10 L 100 90 A 10 10 0 0 1 90 100 L 10 100 A 10 10 0 0 1 0 90 Z",
+    ],
+    [
+      "more than fits",
+      shapePath(square, true, false, 900),
+      "M 0 50 A 50 50 0 0 1 50 0 L 50 0 A 50 50 0 0 1 100 50 L 100 50 A 50 50 0 0 1 50 100 L 50 100 A 50 50 0 0 1 0 50 Z",
+    ],
+    ["none", shapePath(square, true, false, 0), shapePath(square, true, false)],
+    [
+      "an open line's ends",
+      shapePath(
+        [
+          [0, 0],
+          [100, 0],
+          [100, 100],
+        ],
+        false,
+        false,
+        10,
+      ),
+      "M 0 0 L 90 0 A 10 10 0 0 1 100 10 L 100 100",
+    ],
+    [
+      "a point on a straight side, and one twice",
+      shapePath(
+        [
+          [0, 0],
+          [50, 0],
+          [100, 0],
+          [100, 0],
+        ],
+        false,
+        false,
+        10,
+      ),
+      "M 0 0 L 50 0 L 100 0 L 100 0",
+    ],
+  ] as const) {
+    const tidy = got.replace(/-?\d+\.\d+(?:e-?\d+)?/g, (v) => String(Math.round(+v) + 0));
+    check(`rounded corners: ${name}`, tidy === want ? [] : [got]);
+  }
+}
+
 // ---------- Assumptions: only what code can check stands, and what the person has dealt with does not come back ----------
 for (const t of SAMPLE_TOOLS.filter((t) => t.program.includes("Assumed(")))
   check(
