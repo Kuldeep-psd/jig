@@ -233,6 +233,10 @@
 .ts-bar:focus {
   outline: none;
 }
+/* The wrap fades, not the header: it stays while a tool is remounted, so undo doesn't make the panel blink */
+.st-card-wrap {
+  animation: ts-detail-in 140ms var(--ease-out);
+}
 .st-card-wrap :has(.ts-bar) {
   display: contents;
 } /* placed by the panel, not by the theme's wrapper */
@@ -391,9 +395,6 @@
 }
 
 /* ---------- Header: where you are, what is true of it, and what you can do ---------- */
-.ts-bar {
-  animation: st-card-in 220ms var(--ease-out);
-}
 .ts-where,
 .ts-about,
 .ts-parts,
@@ -524,10 +525,8 @@
 .ts-details,
 .ts-more {
   overscroll-behavior: contain;
-  animation:
-    ts-detail-in 140ms var(--ease-out),
-    ui-fade linear both;
-  animation-timeline: auto, scroll(self block);
+  animation: ui-fade linear both;
+  animation-timeline: scroll(self block);
 }
 .ts-details[hidden],
 .ts-panel[hidden],
@@ -536,12 +535,6 @@
 }
 .ts-panel[inert] {
   opacity: 0.5;
-}
-@keyframes st-card-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
 }
 @keyframes ts-detail-in {
   from {
@@ -1140,7 +1133,8 @@
   }
 }
 /* The placeholder stays until the real header is here, in the same place */
-.st-card-wrap:has(.ts-card) ~ .is-placeholder {
+.st-card-wrap:has(.ts-card) ~ .is-placeholder,
+.st-card-wrap:has(~ .is-placeholder):not(:has(.ts-card)) {
   display: none;
 }
 .is-placeholder .ts-card-title::before {
@@ -1593,9 +1587,7 @@
 /* Without scroll timelines the fade would hold its last frame. */
 @supports not (animation-timeline: scroll()) {
   .ts-details,
-  .ts-more {
-    animation: ts-detail-in 140ms var(--ease-out);
-  }
+  .ts-more,
   .st-steps ol {
     animation: none;
   }
@@ -1610,7 +1602,7 @@
   .st-mic-live,
   .ts-knurl,
   .ts-detent,
-  .ts-bar,
+  .st-card-wrap,
   .ts-details,
   .ts-more,
   .st-empty,

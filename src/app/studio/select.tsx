@@ -27,7 +27,8 @@ export function linesOf(target: SVGGElement, space: SVGGraphicsElement): Line[] 
   const back = space.getScreenCTM()?.inverse();
   if (!back) return [];
   const all = [...target.querySelectorAll<SVGGraphicsElement>(SHAPES)],
-    most = Math.max(64, 6000 / all.length); // many copies share the work
+    most = Math.max(64, 6000 / all.length), // many copies share the work
+    seen = new Map<string, DOMPoint[]>(); // and copies of one shape share its points: following a line is slow
   return all.flatMap((el) => {
     const to = el.getScreenCTM();
     if (!to || el.closest("[data-backdrop]") || el.parentElement?.tagName === "mask") return []; // a mask's own rect is the part it keeps
@@ -56,15 +57,20 @@ export function linesOf(target: SVGGElement, space: SVGGraphicsElement): Line[] 
     };
     if (el instanceof SVGGeometryElement) {
       try {
-        const long = el.getTotalLength(),
-          n = Math.round(Math.min(most, Math.max(8, Math.ceil(long / 12))));
-        if (long)
-          return trace(
-            Array.from({ length: n + 1 }, (_, i) => {
-              const p = el.getPointAtLength((long * i) / n);
-              return new DOMPoint(p.x, p.y);
-            }),
-          );
+        const key = el.outerHTML;
+        let pts = seen.get(key);
+        if (!pts) {
+          const long = el.getTotalLength(),
+            n = Math.round(Math.min(most, Math.max(8, Math.ceil(long / 12))));
+          pts = long
+            ? Array.from({ length: n + 1 }, (_, i) => {
+                const p = el.getPointAtLength((long * i) / n);
+                return new DOMPoint(p.x, p.y);
+              })
+            : [];
+          seen.set(key, pts);
+        }
+        return trace(pts);
       } catch {
         /* nothing drawn yet */
       }
