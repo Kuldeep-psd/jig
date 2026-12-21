@@ -12,7 +12,8 @@ const inter = Inter({
 
 export const metadata: Metadata = {
   title: "Jig",
-  description: "Ask for a part of a drawing and get the tool for making it. You make the art.",
+  description:
+    "Prompting is a poor way to make things: Jig builds what you describe with a control for every part, so you can grab, drag and fine-tune it by hand.",
 };
 
 export default function RootLayout({

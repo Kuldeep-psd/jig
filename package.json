@@ -2,7 +2,7 @@
   "name": "jig",
   "version": "0.1.0",
   "private": true,
-  "description": "Ask for a part of a drawing and get the tool for making it. Built with OpenUI.",
+  "description": "Prompting is a poor way to make things: Jig builds what you describe with a control for every part, so you can grab, drag and fine-tune it by hand.",
   "engines": {
     "node": ">=22.12"
   },

@@ -1,6 +1,6 @@
 # Jig
 
-Ask for a part of a drawing, and get the tool for making it. You make the art.
+Prompting is a poor way to make things: Jig builds what you describe with a control for every part, so you can grab, drag and fine-tune it by hand.
 
 ![A clock being drawn in Jig. Each part is a step in the sidebar, and the open part has its own knobs on the drawing.](docs/jig.png)
 
