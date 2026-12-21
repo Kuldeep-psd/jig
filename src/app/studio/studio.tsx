@@ -69,7 +69,7 @@ import { ProgressList } from "./progress-list";
 import { linesOf, measured, SelectionCard, touches, useSelectionBox } from "./select";
 import { useQuickWrite, useQuickWriteLabel } from "./quickwrite";
 import { Steps } from "./steps";
-import { sameWords, useVoice } from "./voice";
+import { useVoice, type Voice } from "./voice";
 import { Welcome } from "./welcome";
 import { useZoom } from "./zoom";
 
@@ -112,6 +112,11 @@ type Press = {
   moved: boolean;
   lines: [string, ReturnType<typeof linesOf>][];
 };
+const HEARING: Record<Exclude<Voice, "off">, string> = {
+  opening: "Opening the microphone…",
+  listening: "Listening. Say what you want to make",
+  writing: "Writing down what you said…",
+};
 const OPEN = "open"; // the open tool's id in a selection, until it is saved
 
 const noop = () => {};
@@ -129,7 +134,7 @@ const ARROWS: Record<string, [number, number]> = {
   ArrowDown: [0, 1],
 };
 
-export default function Studio() {
+export default function Studio({ speechModel = false }: { speechModel?: boolean }) {
   const [history, setHistory] = useState<{ past: Doc[]; doc: Doc; future: Doc[] }>({
     past: [],
     doc: { steps: [], canvas: HOME },
@@ -961,42 +966,37 @@ export default function Studio() {
     },
   });
 
-  // Voice: a pause sends the words so far, and further words restart the request with the longer sentence.
-  // The tool being changed is fixed by the first words, so a restart never builds on its own unfinished reply.
-  const spoken = useRef<{ sent: string; base: Base | null }>({ sent: "", base: null });
-  const speak = (text: string) => {
-    if (sameWords(text, spoken.current.sent)) return;
-    if (!spoken.current.sent) spoken.current.base = openTool();
-    spoken.current.sent = text;
-    ask(text, spoken.current.base);
-  };
-  const voice = useVoice({
+  // What was said goes to the model as it was heard: it is good at telling what a rambling sentence settled on.
+  const {
+    voice,
+    start: startVoice,
+    stop: stopVoice,
+    cancel: cancelVoice,
+  } = useVoice(speechModel, {
     onText: setPrompt,
-    onPause: speak,
     onEnd: (text) => {
-      speak(text);
       setPrompt("");
+      void ask(text);
     },
-    onError: (message) => {
-      setPrompt("");
-      setStatus(message, true);
+    onStopped: (message, text) => {
+      setPrompt(text);
+      setStatus(message, !text);
     },
   });
+  const listening = voice !== "off";
   function listen() {
     if (kept((now) => now.listen())) return;
-    if (voice.listening) return voice.stop();
-    spoken.current = { sent: "", base: null };
+    if (listening) return stopVoice();
     setPrompt("");
     setStatus("");
-    voice.start();
+    void startVoice();
   }
-  const { listening, cancel: cancelVoice } = voice;
-  const hearing = useRef(false);
-  useEffect(() => {
-    hearing.current = listening;
-  }, [listening]);
   // Text dictated with Claude's quick write is sent as soon as it has been typed in.
   const askBox = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    // The newest words stay in sight.
+    if (listening && askBox.current) askBox.current.scrollLeft = askBox.current.scrollWidth;
+  }, [listening, prompt]);
   const quickKey = useQuickWriteLabel();
   const quick = useQuickWrite(
     askBox,
@@ -1082,9 +1082,9 @@ export default function Studio() {
       ? making === "edit"
         ? "wait"
         : making
-      : quick === "writing"
+      : quick === "writing" || voice === "writing"
         ? "writing"
-        : quick === "listening" || listening
+        : quick === "listening" || voice === "listening"
           ? "listening"
           : prompt
             ? "awake"
@@ -1201,6 +1201,8 @@ export default function Studio() {
         else leave();
         return;
       }
+      if (listening && e.key === "Enter" && !el?.closest("button, a, input, textarea, select"))
+        return stopVoice();
       if (typing || listening || streaming) return;
       const key = e.key.toLowerCase();
       if ((e.metaKey || e.ctrlKey) && !e.altKey && key === "z") {
@@ -1312,7 +1314,7 @@ export default function Studio() {
     else go(null);
     const selected = selection.map((l) => steps.indexOf(l) + 1);
     setSelectedIds([]);
-    letGo(); // voice can send a request in the middle of a drag
+    letGo(); // a request can be sent in the middle of a drag
     abort.current?.abort();
     const ctrl = new AbortController();
     abort.current = ctrl;
@@ -1348,7 +1350,6 @@ export default function Studio() {
         follow: base?.follow,
       };
       movedFrom.current = back;
-      if (spoken.current.base === base) spoken.current.base = back; // later words still refer to this step
       base = null;
       within = null;
       past = [];
@@ -1417,7 +1418,6 @@ export default function Studio() {
           place: l.place,
           follow: false,
         };
-      if (spoken.current.base === base) spoken.current.base = to; // later words still refer to this step
       base = to;
       within = null;
       past = [];
@@ -1522,10 +1522,6 @@ export default function Studio() {
         );
       const ui = uiOf(program);
       if (ui?.typeName === "Edit" || ui?.typeName === "Command" || ui?.typeName === "Ask") {
-        // These act on their own, so wait until the person has finished speaking.
-        while (hearing.current && !ctrl.signal.aborted)
-          await new Promise((r) => setTimeout(r, 100));
-        if (ctrl.signal.aborted) return;
         if (ui.typeName === "Edit") {
           const saved = settled(base),
             openNow = base && (saved.find((l) => !steps.includes(l))?.id ?? openId),
@@ -2049,7 +2045,8 @@ export default function Studio() {
           className="st-ask"
           onSubmit={(e) => {
             e.preventDefault();
-            if (streaming || voice.listening) return;
+            if (listening) return stopVoice();
+            if (streaming) return;
             setPrompt("");
             ask(prompt);
           }}
@@ -2079,8 +2076,8 @@ export default function Studio() {
                   ? "Listening with Claude. Say what you want to make"
                   : quick === "writing"
                     ? "Claude is writing it down…"
-                    : voice.listening
-                      ? "Listening. Say what you want to make"
+                    : listening
+                      ? HEARING[voice]
                       : comparing
                         ? 'Change these options: "bolder", "try a fourth"…'
                         : inside
@@ -2090,7 +2087,7 @@ export default function Studio() {
                             : "What do you want to make next?"
               }
               aria-label="Ask for a tool"
-              readOnly={streaming || voice.listening}
+              readOnly={streaming || listening}
             />
             {quickKey && (
               <span className="st-keyhint" aria-hidden="true">
@@ -2106,20 +2103,30 @@ export default function Studio() {
               type="button"
               className="ui-btn is-icon is-large st-mic"
               onClick={listen}
-              disabled={streaming && !voice.listening}
-              aria-pressed={voice.listening}
-              aria-label={voice.listening ? "Stop listening" : "Speak instead of typing"}
+              disabled={streaming || voice === "writing"}
+              aria-pressed={voice === "listening"}
+              aria-label={listening ? "Send what I said" : "Speak instead of typing"}
               aria-describedby={quickKey ? "st-quick" : undefined}
-              data-tip={quickKey ? `Or hold ${quickKey} for Claude's quick write` : undefined}
+              data-tip={
+                quickKey && !listening ? `Or hold ${quickKey} for Claude's quick write` : undefined
+              }
             >
-              {voice.listening ? <i className="st-mic-live" /> : <Icon d={ICONS.mic} />}
+              {listening ? <i className="st-mic-live" /> : <Icon d={ICONS.mic} />}
             </button>
             <button
               type="submit"
               className="ui-btn is-main is-large"
-              disabled={streaming || voice.listening || !prompt.trim()}
+              disabled={streaming || voice === "writing" || (!listening && !prompt.trim())}
             >
-              <span>{comparing ? "Change options" : active && !sizing ? "Go" : "Get tool"}</span>
+              <span>
+                {listening
+                  ? "Go"
+                  : comparing
+                    ? "Change options"
+                    : active && !sizing
+                      ? "Go"
+                      : "Get tool"}
+              </span>
               <Icon d={ICONS.send} size={16} />
             </button>
           </div>
@@ -2127,7 +2134,9 @@ export default function Studio() {
           <p className={failed && status ? "st-status is-error" : "st-status"} role="status">
             {failed && status && <Icon d={ICONS.alert} size={14} />}
             {status ||
-              (handDrawing ? (
+              (voice === "listening" ? (
+                "Take your time. Press Go when you're done, or Esc to drop it."
+              ) : handDrawing ? (
                 [
                   handDrawing.into &&
                     `Drawing into ${titleIn(active?.program ?? "", "this tool")}.`,

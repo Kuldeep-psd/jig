@@ -30,6 +30,8 @@ JIG_MODEL=google/gemini-4-hydrogen-free
 
 Any other model on the [Gateway list](https://www.openui.com/cloud/gateway/models) works the same way.
 
+You can also talk to Jig: press the microphone, say what you want, and press Go. It uses the browser's own speech recognition, which needs no key. For better hearing, add a free [Google AI Studio key](https://aistudio.google.com/apikey) as `GEMINI_API_KEY`. OpenUI Gateway has no speech to text yet. On Google's free tier, recordings may be used to improve its products, and an app offered in the EEA, Switzerland or the UK needs the paid tier ([terms](https://ai.google.dev/gemini-api/terms)).
+
 ## Try this
 
 1. Ask for `a swiss railway clock`. You get its face, and nothing else yet.
@@ -73,6 +75,7 @@ Open http://localhost:3000/studio/inside to see every component running, the pro
 | -------------------------------- | ----------------------------------------------------------------------------- |
 | `src/lib/studio/library.tsx`     | The components the model can use, and the rules and examples it is given      |
 | `src/app/api/studio/route.ts`    | Sends a request to OpenUI Gateway and streams the program back                |
+| `src/app/studio/voice.ts`        | Listening, and `src/app/api/voice/route.ts` for Google's speech model         |
 | `src/app/studio/studio.tsx`      | The studio: steps, undo, selection and requests                               |
 | `src/app/studio/zoom.ts`         | Going into one piece of a step and back out                                   |
 | `src/lib/studio/program.ts`      | Reads and edits programs: names, pieces, assumptions, drawings made by hand   |

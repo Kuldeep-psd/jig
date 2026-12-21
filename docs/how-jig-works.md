@@ -43,6 +43,8 @@ Say the clock face is open and you type "two hands".
 6. **You drag.** A knob changes a value and the shapes that read it move. The model isn't asked.
 7. **You add it, or ask for something else.** Either way the hands become step 2.
 
+You can say the request instead of typing it. Jig listens until you press Go, however long you pause, then sends everything you said as one request. The model works out what you settled on, so "no wait, not the face, the hands" is fine. This is `voice.ts`. With a Google key, `api/voice/route.ts` sends the recording to Google's speech model, which should hear better than the browser does.
+
 Not every request makes a step. The model picks one kind of reply:
 
 | Reply     | When                                                              | Example                       |
@@ -76,6 +78,7 @@ Nothing in the left column is guaranteed. "Make one part at a time" and "don't p
 | An edit across steps goes wrong                   | `actions.ts`                                                                                                   |
 | Pieces, assumptions or hand-drawn shapes go wrong | `program.ts`                                                                                                   |
 | Going into a piece, or zooming, goes wrong        | `zoom.ts`                                                                                                      |
+| Talking cuts off, starts late or mishears         | `voice.ts`, and `api/voice/route.ts` with a Google key                                                         |
 | Selecting or dragging steps goes wrong            | `studio.tsx`, `select.tsx`, and `draw.tsx` for the frame                                                       |
 | Something looks wrong                             | `base.css` for buttons, fields and sliders, `studio.css` for the layout, and `Knob` in `library.tsx` for knobs |
 

@@ -15,6 +15,7 @@ import {
   STUDIO_DEMOS,
   STUDIO_NOTES,
 } from "../src/app/studio/inside/demos";
+import { POST as hear } from "../src/app/api/voice/route";
 import { problems as problemsFound } from "../src/lib/studio/check";
 import { applyEdit, type Step } from "../src/lib/studio/actions";
 import {
@@ -899,8 +900,57 @@ check("the examples work", promptOptions.examples.flatMap(problems));
   );
 }
 
-const { length } = generateSystemPrompt({ cloud: true, library, promptOptions });
-console.log(
-  `${passed} checks passed${failed ? `, ${failed} failed` : ""}. The system prompt is ${length} characters.`,
-);
-process.exit(failed ? 1 : 0);
+// A recording goes to Google whole, and comes back as words or as Google's own message. Nothing is really sent.
+async function checkVoice() {
+  const same = (got: unknown, want: unknown) =>
+    JSON.stringify(got) === JSON.stringify(want) ? [] : [got];
+  const send = (type: string, body = "sound") =>
+    hear(new Request("http://jig", { method: "POST", headers: { "content-type": type }, body }));
+  const google = globalThis.fetch;
+  let sent: { model?: string; store?: boolean; input?: { data: string; mime_type: string }[] } = {};
+  const answers = (status: number, body: unknown) => {
+    globalThis.fetch = async (_, init) => {
+      sent = JSON.parse(String(init?.body));
+      return Response.json(body, { status });
+    };
+  };
+  delete process.env.GEMINI_API_KEY;
+  check("no Google key says so", same((await send("audio/webm")).status, 503));
+  process.env.GEMINI_API_KEY = "stand-in";
+  check("only a recording is taken", same((await send("text/plain")).status, 415));
+  answers(200, {
+    steps: [
+      { type: "thought", content: [{ type: "text", text: "no" }] },
+      { type: "model_output", content: [{ type: "text", text: "make it red" }] },
+    ],
+  });
+  const reply = await send("audio/webm;codecs=opus");
+  check("the words come back", same(await reply.json(), { text: "make it red" }));
+  check(
+    "the recording is sent whole, and not stored",
+    same(
+      [sent.store, sent.input?.[0].mime_type, atob(sent.input?.[0].data ?? "")],
+      [false, "audio/webm", "sound"],
+    ),
+  );
+  await send("audio/mp4");
+  check(
+    "Safari's recording is named as Google names it",
+    same(sent.input?.[0].mime_type, "audio/m4a"),
+  );
+  answers(429, { error: { message: "Quota exceeded" } });
+  const refused = await send("audio/webm");
+  check(
+    "a refusal keeps Google's message",
+    same([refused.status, await refused.json()], [429, { error: { message: "Quota exceeded" } }]),
+  );
+  globalThis.fetch = google;
+}
+
+void checkVoice().then(() => {
+  const { length } = generateSystemPrompt({ cloud: true, library, promptOptions });
+  console.log(
+    `${passed} checks passed${failed ? `, ${failed} failed` : ""}. The system prompt is ${length} characters.`,
+  );
+  process.exit(failed ? 1 : 0);
+});
