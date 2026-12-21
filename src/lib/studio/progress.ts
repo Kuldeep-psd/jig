@@ -18,12 +18,14 @@ export const STAGES = {
   options: "Setting out the options",
   canvas: "Sizing the canvas",
   rework: "Reworking it",
+  edit: "Changing the drawing",
 } as const;
 export type Stage = keyof typeof STAGES;
 
 /** How far a new reply has got. */
 export function stageOf(program: string): Stage {
   if (/[=(]\s*Canvas\(/.test(program)) return "canvas";
+  if (/[=(]\s*(?:Edit|Command|Ask)\(/.test(program)) return "edit";
   if (!HAS_CARD.test(program)) return "wait";
   if (/[=(]\s*Compare\(/.test(program)) return "options";
   if (!hasShape(program)) return "card";

@@ -144,9 +144,18 @@ ctl = FollowTime($h, $m, $s, "Follow the current time")`),
 /** Components with nothing to run on their own, and why. */
 export const STUDIO_NOTES: Record<string, string> = {
   Reply:
-    "Every reply is a Reply holding one of the four below: a Tool, a Compare, a Canvas or a Draw.",
+    "Every reply is a Reply holding one thing: a Tool, a Compare, a Canvas, a Draw, an Edit, a Command or an Ask. It also says whether it adds a part or changes one, and which.",
   Option: "Each choice in the Compare above is one Option.",
   Assumed: "Each thing Jig decided for you, shown under the tool's name until you change it.",
+  Edit: "Changes steps that are already in the drawing, in one undo step. It holds any of the six actions below.",
+  Values: "Gives steps new values, only for values their tools have.",
+  Recolour: "Swaps one colour for another, wherever the steps use it.",
+  Move: "Moves, resizes and turns steps together.",
+  Copy: "Duplicates steps.",
+  Order: "Puts steps in front of or behind others.",
+  Delete: "Deletes steps.",
+  Command: "Presses one of Jig's own buttons: undo, redo, open a step, add, discard or export.",
+  Ask: "Asks one short question when a request could go either way, or when Jig can't do it.",
 };
 
 /** OpenUI's built-in components, with the library they come from. */

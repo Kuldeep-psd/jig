@@ -14,6 +14,8 @@ type Parsed = {
       ui?: { typeName?: string; props?: Record<string, unknown> };
       next?: unknown;
       step?: unknown;
+      on?: unknown;
+      unsure?: unknown;
     };
   };
 };
@@ -36,10 +38,24 @@ export const isTool = (program: string) => uiOf(program)?.typeName === "Tool";
 export const titleIn = (program: string, fallback: string) =>
   String(uiOf(program)?.props?.title ?? fallback);
 
-/** Whether the reply makes another part. Its first line says so while the rest is still arriving. */
-export const isNextPart = (program: string) =>
-  /^\s*root\s*=\s*Reply\([^\n]*,\s*"next"\s*\)/m.test(program) ||
-  read(program).root?.props?.step === "next";
+/** Which part a reply is about, and whether it was a close call. Its first line says so while the rest is still arriving. */
+export function aimOf(program: string): { step?: "next" | "change"; on?: number; unsure: boolean } {
+  const first = program.match(/^\s*root\s*=\s*Reply\([^\n]*?,\s*"(next|change)"([^\n]*)\)[ \t]*$/m);
+  if (first) {
+    const [, step, rest] = first;
+    return {
+      step: step as "next" | "change",
+      on: Number(rest.match(/^\s*,\s*(\d+)/)?.[1]) || undefined,
+      unsure: /,\s*true\s*$/.test(rest),
+    };
+  }
+  const { step, on, unsure } = read(program).root?.props ?? {};
+  return {
+    step: step === "next" || step === "change" ? step : undefined,
+    on: typeof on === "number" ? on : undefined,
+    unsure: unsure === true,
+  };
+}
 
 /** Up to three parts the reply suggests making next. */
 export function ideasOf(program: string) {

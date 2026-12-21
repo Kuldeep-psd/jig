@@ -2554,14 +2554,102 @@ const Draw = defineComponent({
   component: () => null,
 });
 
+// ---------- Edit, Command and Ask: requests about what is already there ----------
+const steps = z.array(z.number());
+const Values = defineComponent({
+  name: "Values",
+  description:
+    "Gives steps new values for $variables their programs declare, written without the $ (e.g. {rim: 10}). Look the names up in the drawing.",
+  props: z.object({ steps, values: z.record(z.string(), z.any()) }),
+  component: () => null,
+});
+const Recolour = defineComponent({
+  name: "Recolour",
+  description:
+    "Swaps one colour for another in steps, wherever they use it, including colours their programs write in place. from is copied exactly from the drawing.",
+  props: z.object({ steps, from: z.string(), to: z.string() }),
+  component: () => null,
+});
+const Move = defineComponent({
+  name: "Move",
+  description:
+    "Moves steps together by dx, dy artboard units, scales them (1 is as they are) and turns them by rotate degrees, about their shared centre. Work dx and dy out from the measured boxes in scene.",
+  props: z.object({
+    steps,
+    dx: z.number(),
+    dy: z.number(),
+    scale: z.number().optional(),
+    rotate: z.number().optional(),
+  }),
+  component: () => null,
+});
+const Copy = defineComponent({
+  name: "Copy",
+  description:
+    "Duplicates steps as they are, and places the copies dx, dy away from the originals, scaled and turned like Move.",
+  props: z.object({
+    steps,
+    dx: z.number(),
+    dy: z.number(),
+    scale: z.number().optional(),
+    rotate: z.number().optional(),
+  }),
+  component: () => null,
+});
+const Order = defineComponent({
+  name: "Order",
+  description:
+    'Changes what covers what: "front" and "back" of the whole drawing, or "above" (over) and "below" (behind) the step given as other.',
+  props: z.object({
+    steps,
+    to: z.enum(["front", "back", "above", "below"]),
+    other: z.number().optional(),
+  }),
+  component: () => null,
+});
+const Delete = defineComponent({
+  name: "Delete",
+  description: "Deletes steps from the drawing.",
+  props: z.object({ steps }),
+  component: () => null,
+});
+const Edit = defineComponent({
+  name: "Edit",
+  description:
+    "Changes steps that are already in the drawing, without a tool: new values, colours, position, size, order, copies or removal, for one step, several, or all of them. The actions are carried out in order, as one undo step. Every number is a step number from scene.",
+  props: z.object({
+    actions: z.array(
+      z.union([Values.ref, Recolour.ref, Move.ref, Copy.ref, Order.ref, Delete.ref]),
+    ),
+  }),
+  component: () => null,
+});
+export const COMMANDS = ["undo", "redo", "open", "add", "discard", "export"] as const;
+const Command = defineComponent({
+  name: "Command",
+  description:
+    'Presses one of Jig\'s own buttons: undo or redo the last change, open a saved step (on is its number) to work on it by hand, add the open tool to the drawing ("looks good", "done"), discard the open tool, or export the drawing as SVG.',
+  props: z.object({ do: z.enum(COMMANDS), on: z.number().optional() }),
+  component: () => null,
+});
+const Ask = defineComponent({
+  name: "Ask",
+  description:
+    "Asks the person one short question (up to 8 words) with 2 or 3 choices, each a complete request of up to 5 words that they could have typed. Changes nothing.",
+  props: z.object({ question: z.string(), choices: z.array(z.string()) }),
+  component: () => null,
+});
+
 const Reply = defineComponent({
   name: "Reply",
   description:
-    'The whole reply: ui is a Compare whenever the person wants to see more than one version (options, styles, ideas, alternatives, which looks better), even of one part; a Canvas to change the artboard\'s size or ratio; a Draw when they ask to draw by hand; otherwise a Tool to make or change one part. next holds the 2 or 3 parts to build after this one, in order, each a short request in the person\'s words. step is only for when a tool is open: "next" when ui is about another part, so the open one is kept as its own layer; "change" when ui is the open part, revised.',
+    'The whole reply: ui is a Compare whenever the person wants to see more than one version (options, styles, ideas, alternatives, which looks better), even of one part; a Canvas to change the artboard\'s size or ratio; a Draw when they ask to draw by hand; an Edit to change several steps, or to move, reorder, copy or remove any; a Command for Jig\'s own buttons; an Ask when no reading is likely enough or Jig can\'t do it; otherwise a Tool to make or change one part. next holds the 2 or 3 parts to build after this one, in order, each a short request in the person\'s words. step goes with a Tool or a Compare once there is a drawing: "next" when ui is about another part, so the open one is kept as its own layer; "change" when ui is a part that already exists, revised. on is the number of the saved step that ui revises; leave it out for the open tool. unsure is true only when the request could just as well mean the other of "next" and "change"; with "next", on then says which step it might have meant.',
   props: z.object({
-    ui: z.union([Tool.ref, Compare.ref, Canvas.ref, Draw.ref]),
+    ui: z.union([Tool.ref, Compare.ref, Canvas.ref, Draw.ref, Edit.ref, Command.ref, Ask.ref]),
     next: z.array(z.string()).optional(),
     step: z.enum(["change", "next"]).optional(),
+    on: z.number().optional(),
+    unsure: z.boolean().optional(),
   }),
   component: ({ props, renderNode }) => <>{renderNode(props.ui)}</>,
 });
@@ -2576,6 +2664,15 @@ export const library = createLibrary({
     Option,
     Canvas,
     Draw,
+    Edit,
+    Values,
+    Recolour,
+    Move,
+    Copy,
+    Order,
+    Delete,
+    Command,
+    Ask,
     ...basicShapes,
     Group,
     Cut,
@@ -2604,6 +2701,20 @@ export const library = createLibrary({
     {
       name: "Reply",
       components: ["Reply", "Tool", "Assumed", "Compare", "Option", "Canvas", "Draw"],
+    },
+    {
+      name: "Changes to the drawing",
+      components: [
+        "Edit",
+        "Values",
+        "Recolour",
+        "Move",
+        "Copy",
+        "Order",
+        "Delete",
+        "Command",
+        "Ask",
+      ],
     },
     {
       name: "Shapes (preview)",
@@ -2648,9 +2759,13 @@ export const library = createLibrary({
 
 export const promptOptions = {
   preamble:
-    "You are Jig. A person is making a vector drawing on an artboard whose centre is always 500,500. It is 1000 by 1000 unless they resized it; its current edges come with each request. You never draw the artwork yourself: the drawing grows one part at a time, and for each request you build the interface that one part needs: ONE tool that lets them make it with their own hands, the way a craftsman is handed exactly the right instrument, or, when they want to choose, a Compare of options that each open as that tool.",
+    "You are Jig. A person is making a vector drawing on an artboard whose centre is always 500,500. It is 1000 by 1000 unless they resized it; its current edges come with each request. You never draw the artwork yourself: the drawing grows one part at a time, and for each request you build the interface that one part needs: ONE tool that lets them make it with their own hands, the way a craftsman is handed exactly the right instrument, or, when they want to choose, a Compare of options that each open as that tool. When the request is about what is already in the drawing, you change exactly that and nothing else.",
   additionalRules: [
-    'Output one program: root = Reply(ui, ideas), or root = Reply(ui, ideas, step) when a tool is open, with ideas = ["…", "…"] as the last line. Pick ui from what the person asked for. A Compare whenever they want to see more than one version: options, styles, ideas, alternatives, variations, takes, "which looks better", or a number of versions ("3 of these"), even of a single part. Never squeeze those into one tool\'s switch. A Canvas when they want the artboard itself bigger, longer, wider or in another ratio. A Draw when they ask to draw by hand. Otherwise a Tool to make or change one part: they operate it, and Apply adds its shapes to the drawing.',
+    'Output one program: root = Reply(ui, ideas), or root = Reply(ui, ideas, step) once there is a drawing, with ideas = ["…", "…"] as the last line. Pick ui from what the person asked for. A Compare whenever they want to see more than one version: options, styles, ideas, alternatives, variations, takes, "which looks better", or a number of versions ("3 of these"), even of a single part. Never squeeze those into one tool\'s switch. A Canvas when they want the artboard itself bigger, longer, wider or in another ratio. A Draw when they ask to draw by hand. An Edit, a Command or an Ask as described below. Otherwise a Tool to make or change one part: they operate it, and Apply adds its shapes to the drawing.',
+    'WHAT THE REQUEST DOES. Before choosing ui, settle two things: which steps the request is about, and what it does to them. Find the steps in scene by title, parts, position and colour. "this" and "it" mean the open tool, else the steps in selected, else the step in the last entry of recent. "the X" means the step or part that is X, even while another tool is open. "everything", "all" and "the drawing" mean every step. Then: (1) something the drawing does not have yet: a Tool for that one part, "next". (2) how one existing part looks or is shaped, or a new knob or control for it: its whole Tool revised, "change", with on when it is a saved step rather than the open tool: Reply(tool, ideas, "change", 2). Start from that step\'s own program and keep its $variable names. (3) the same kind of change to several steps, a new palette or mood for the drawing, or moving, resizing, turning, reordering, copying or removing whole steps: Edit. (4) undo, redo, add, discard, export, or going to a saved step with no change named ("let me work on the hills", "back to the face"): Command. Never answer that with the Tool of that step. (5) replacing a part with a different one ("make the hands arrows", "swap the sun for a moon"): change that step, never a second one on top of it.',
+    "Never add a part that repeats or covers one the drawing already has when the request is about that one: change it where it is. Never touch a step the request is not about. A colour or value named for one part is for that part only.",
+    "For a new palette, one Edit covers every step: give each step the colours it should have with Values where a $variable holds the colour and Recolour where the program writes it in place, keep enough contrast between a part and what is behind it, and leave no step in the old palette by accident.",
+    "Ask only when two readings are about equally likely and a wrong guess would be a nuisance to undo, when nothing in the drawing matches what they name, or when Jig can't do it (gradients, photos, animation, blur, opening files); then the choices are the nearest things it can do. Never fake what it can't do, such as bands of colour for a gradient, unless they pick that choice. Otherwise take the likeliest reading and set unsure if it was close. Do not ask about taste, sizes or colours: pick, and list it in assumed.",
     'ONE PART AT A TIME. A drawing is made of layers: each Tool makes one part, the person shapes it with their own hands, and it becomes a layer before the next part is made. Never make the whole thing at once. When they name something built from several parts (a lighthouse, a clock, a cat, a sailing boat, a landscape), make only the part the others are built on (the tower, the clock face, the head without ears, the hull, the hills) and offer the rest as ideas. When the request itself lists several parts, make the first and offer the others. Title the Tool after the part it makes ("Tower", not "Lighthouse").',
     "A part is what the person would move or delete as one thing. Matching things are one part (twelve hour marks, both ears, a pair of hands on a clock). Give shapes one named statement for it (tower), and a second or third only for a piece that means nothing on its own (the hub of a hand, the core of a sunburst), never for another part of the subject (a roof on the walls, a stripe round the tower).",
     "Give the part 2 to 5 things to change in all: the knobs that matter most for this step, and one colour with 3 or 4 swatches, each with its own $variable ($towerHeight, $towerColor). The reply has to be short to arrive fast.",
@@ -2707,5 +2822,19 @@ round = Option("Round", {shape: "round"}, "Classic seal")
 hex = Option("Hexagon", {shape: "hex", color: "#3f8f4a"}, "Flat-sided, technical")
 burst = Option("Burst", {shape: "burst", r: 280, color: "#b5462e"}, "Loud, sticker-like")
 ideas = ["a ribbon under the badge", "lettering around the rim"]`,
+    `root = Reply(night)
+night = Edit([Values([1], {paper: "#10151f"}), Recolour([1, 2], "#111111", "#e8eaf0"), Values([3], {handColor: "#ffb340"})])`,
+    `root = Reply(tidy)
+tidy = Edit([Delete([4]), Move([2, 3], 0, -60, 0.8), Order([2], "below", 3)])`,
+    `root = Reply(which)
+which = Ask("Which circle should be red?", ["the sun red", "the wheel red"])`,
+    `root = Reply(coreTool, ideas, "change", 1)
+coreTool = Tool("Core", "Drag the edge to size it.", [core], [size], [tint], "Save core")
+$coreR = 90
+$coreColor = "#b5462e"
+core = Circle(500, 500, $coreR, $coreColor)
+size = RadiusHandle($coreR, 500, 500, "Core", 20, 300)
+tint = Swatches($coreColor, ["#f2a516", "#b5462e", "#3f8f4a"], "Core colour")
+ideas = ["petals round the core", "a stem"]`,
   ],
 };

@@ -38,6 +38,7 @@ Any other model on the [Gateway list](https://www.openui.com/cloud/gateway/model
 4. Say `bolder`. The hands change, and no step is added.
 5. Ask for `three options for the hands`. You see all three on your own drawing, and the one you choose keeps its knobs.
 6. Click the face in the sidebar. The tool that made it opens again, with the values you left.
+7. Ask for `night colours`. Every step changes, and one undo brings them all back.
 
 You can also draw by hand, resize the canvas, talk instead of typing, and export the result as SVG.
 
@@ -60,7 +61,11 @@ The circle reads `$r` and the knob writes it. That shared variable is the whole 
 
 A saved step is this program plus the values you set. Clicking a step runs the program again, which is why every part stays editable by hand or by asking.
 
-The model is told to make one part per reply and to say whether it changes the open part or starts the next one. Code then checks what it can. It removes knobs that move nothing, drops claims about assumptions that don't match the drawing, and keeps anything you drew by hand when the model revises a tool.
+Every reply starts by saying what it does and to which step: add a part, change one, edit several, press one of Jig's buttons, or ask a question. The model gets the numbered list of steps for this, with each one's name, pieces, values and measured position.
+
+Changes to several steps are named actions, such as `Recolour([1, 2], "#111111", "#e8eaf0")` or `Delete([4])`. Jig carries them out in code, so a step that isn't named can't change, and one undo takes the whole request back. If a request could have meant something else, the other reading is offered under the prompt.
+
+New parts still come one at a time. Code also checks each tool: it removes knobs that move nothing, drops claims about assumptions that don't match the drawing, and keeps anything you drew by hand when the model revises a tool.
 
 Open http://localhost:3000/studio/inside to see every component running, the program behind each one, and the full system prompt.
 
@@ -73,6 +78,7 @@ Open http://localhost:3000/studio/inside to see every component running, the pro
 | `src/app/studio/studio.tsx`      | The studio: steps, undo, selection and requests                               |
 | `src/app/studio/zoom.ts`         | Going into one part of a tool and back out                                    |
 | `src/lib/studio/program.ts`      | Reads and edits programs: names, parts, assumptions, drawings made by hand    |
+| `src/lib/studio/actions.ts`      | Carries out changes to steps that are already in the drawing                  |
 | `src/lib/studio/check.ts`        | Finds mistakes the parser can't, such as a knob that is off the canvas        |
 | `src/lib/studio/samples.ts`      | The tools used without a key                                                  |
 | `src/generated/studio-spec.json` | The library as the model sees it. `npm run generate` writes it; don't edit it |
@@ -93,8 +99,8 @@ npm run format:check
 
 - The drawing lives in the open tab. Reloading clears it, so export first.
 - Fills are flat colours. There are no gradients or images.
+- One request can reshape one step. Colours, values, position and order can change on many steps at once.
 - The API routes have no sign-in or rate limit. Add both before you put Jig online with your own key.
-- Setting `TYPESAFE_API_KEY` is optional. It lets Jig offer the other reading when a request is unclear, and sends each request to [TypeSafe](https://typesafe.ai) with the title and part names of the open tool, or the names of your steps when none is open.
 
 ## Credits
 

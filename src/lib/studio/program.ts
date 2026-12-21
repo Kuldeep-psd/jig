@@ -538,6 +538,10 @@ export function pathLines(program: string, points: string) {
 export function isUsable(ui: { typeName?: string; props?: Record<string, unknown> } | undefined) {
   if (ui?.typeName === "Canvas")
     return typeof ui.props?.width === "number" && typeof ui.props?.height === "number";
+  if (ui?.typeName === "Edit")
+    return Array.isArray(ui.props?.actions) && ui.props.actions.length > 0;
+  if (ui?.typeName === "Command") return typeof ui.props?.do === "string";
+  if (ui?.typeName === "Ask") return !!ui.props?.question && Array.isArray(ui.props.choices);
   if (ui?.typeName === "Draw") return DRAW_KINDS.includes(ui.props?.with as DrawKind);
   const parts =
     ui?.typeName === "Compare"

@@ -1,6 +1,7 @@
 "use client";
 
 import { ThemeProvider } from "@openuidev/intelligent-ui-library";
+import { isElementNode } from "@openuidev/lang-core";
 import { Renderer } from "@openuidev/react-lang";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
@@ -39,16 +40,16 @@ import {
   type Drawing,
   type DrawKind,
 } from "@/lib/studio/program";
-import { offerFor, type Answers, type DecideState, type Offer } from "@/lib/studio/decide";
+import { applyEdit } from "@/lib/studio/actions";
 import { SAMPLE_TOOLS, sampleFor } from "@/lib/studio/samples";
 import { Icon, ICONS, JIG_DARK } from "@/lib/studio/look";
 import { hasKnob, hasShape, newestPart, stageOf, STAGES, words } from "@/lib/studio/progress";
 import {
+  aimOf,
   asSent,
   carryOver,
   edgesOf,
   ideasOf,
-  isNextPart,
   isTool,
   parse,
   programIn,
@@ -86,6 +87,10 @@ type Active = {
 type Doc = { layers: Layer[]; board: Board };
 /** An undo step inside the open tool. `follow` is whether it was following the current time. */
 type Snap = Pick<Active, "program" | "state" | "place"> & { follow?: boolean };
+/** The other way a request could be read: as a new part, or as a change to the step `id`. */
+type Offer = { say: string; act: string; id?: string };
+/** What the person said a request is, when they chose it themselves. */
+type As = "change" | "next";
 /** A request in flight. Refining keeps the open tool on screen until its replacement is whole. */
 type Job = { text: string; refine: boolean };
 type Base = Omit<Active, "key" | "discarded"> & Snap;
@@ -134,20 +139,28 @@ export default function Studio() {
   const [after, setAfter] = useState<"tour" | "done" | "stopped" | "oops" | null>(null);
   const settle = useCallback(() => setAfter(null), []);
   /** What to offer next: the parts the reply suggested, and the other way the request could be read. */
-  const [ideasFor, setIdeas] = useState<{ key: number; list: string[] } | null>(null);
+  const [ideasFor, setIdeas] = useState<{
+    key?: number;
+    list: string[];
+    /** The question the ideas answer, when the reply asked one. */
+    question?: string;
+  } | null>(null);
+  /** The last few requests and what came of them, so "it" and "the other one" can be understood. */
+  const recent = useRef<{ request: string; did: string }[]>([]);
+  const remember = (request: string, did: string) => {
+    recent.current = [...recent.current.slice(-4), { request, did }];
+  };
   const [offer, setOffer] = useState<
     | (Offer & {
         text: string;
         base: Base | null;
-        /** The layer it moved on from. */
-        from?: string;
         key: number;
       })
     | null
   >(null);
-  const queued = useRef<{ text: string; base: Base | null; asChange?: boolean } | null>(null);
+  const queued = useRef<{ text: string; base: Base | null; as?: As } | null>(null);
   const [askedAgain, setAskedAgain] = useState(0);
-  const askAgain = (q: { text: string; base: Base | null; asChange?: boolean }) => {
+  const askAgain = (q: { text: string; base: Base | null; as?: As }) => {
     queued.current = q;
     setAskedAgain((n) => n + 1);
   };
@@ -358,6 +371,9 @@ export default function Studio() {
     listen: () => void;
     apply: () => void;
     close: () => void;
+    undo: () => void;
+    redo: () => void;
+    exportSvg: () => void;
     remove: () => void;
     duplicate: () => void;
     reorder: typeof reorder;
@@ -382,6 +398,7 @@ export default function Studio() {
   function undo() {
     if (streaming) return;
     if (drawing) return drawControl.current?.undo();
+    remember("undo", "The last change was undone");
     setStatus("");
     const now = openTool();
     if (now && toolPast.length) {
@@ -469,6 +486,14 @@ export default function Studio() {
     setDrawing(null);
     open(`root = Reply(size)\nsize = Canvas(${size.w}, ${size.h})`, {}, null);
     setStatus("");
+  }
+  /** Saves the drawing as a file. An open tool is added first, so the file has everything on screen. */
+  function exportSvg() {
+    if (active) {
+      save();
+      setActive(null);
+    }
+    setTimeout(() => artRef.current && downloadSvg(artRef.current, board));
   }
   function resize(size: Board) {
     if (size.w !== board.w || size.h !== board.h) commit({ board: size });
@@ -899,6 +924,10 @@ export default function Studio() {
     voice.start();
   }
   const { listening, cancel: cancelVoice } = voice;
+  const hearing = useRef(false);
+  useEffect(() => {
+    hearing.current = listening;
+  }, [listening]);
   // Text dictated with Claude's quick write is sent as soon as it has been typed in.
   const askBox = useRef<HTMLInputElement>(null);
   const quickKey = useQuickWriteLabel();
@@ -983,7 +1012,9 @@ export default function Studio() {
   const pipMode: PipMode =
     after ??
     (making
-      ? making
+      ? making === "edit"
+        ? "wait"
+        : making
       : quick === "writing"
         ? "writing"
         : quick === "listening" || listening
@@ -1006,9 +1037,11 @@ export default function Studio() {
               ? "Drag the knobs"
               : "Ready"
         : busy;
-  const progress = making && making !== "rework" && making !== "options" && making !== "canvas" && (
-    <ProgressList stage={making} now={busy} program={active?.program ?? ""} />
-  );
+  const progress = making &&
+    making !== "rework" &&
+    making !== "options" &&
+    making !== "canvas" &&
+    making !== "edit" && <ProgressList stage={making} now={busy} program={active?.program ?? ""} />;
 
   const host: StudioHost = {
     previewLayer: previewG,
@@ -1162,7 +1195,7 @@ export default function Studio() {
   }, [streaming, active]);
 
   /** base: the tool to change, or null to make a new one. */
-  async function ask(text: string, base = openTool(), asChange = false) {
+  async function ask(text: string, base = openTool(), as?: As) {
     // Finishing the path changes the open tool only when it was being drawn into it.
     if (!text.trim() || kept((now) => now.ask(text, drawing?.into ? undefined : base))) return;
     let past = toolPast; // undo history of the tool being changed
@@ -1188,6 +1221,7 @@ export default function Studio() {
         : null;
     if (within) setDetail(undefined);
     else go(null);
+    const selected = group.map((l) => layers.indexOf(l) + 1);
     setPicked([]);
     letGo(); // voice can send a request in the middle of a drag
     abort.current?.abort();
@@ -1197,26 +1231,6 @@ export default function Studio() {
     setAfter(null);
     setIdeas(null);
     setOffer(null);
-    // Runs alongside the request without holding it up. The answer only decides whether to offer the other reading.
-    const reading: DecideState = {
-      request: text,
-      openTool:
-        base && isTool(base.program)
-          ? {
-              title: titleIn(base.program, "Tool"),
-              parts: partsOf(base.program),
-            }
-          : null,
-      steps: base ? [] : layers.map((l) => l.title),
-    };
-    const verdict = fetch("/api/studio/decide", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(reading),
-      signal: ctrl.signal,
-    })
-      .then((r) => (r.status === 200 ? (r.json() as Promise<Answers>) : null))
-      .catch(() => null);
     setJob({ text, refine: !!base });
     if (!base) {
       liveState.current = {};
@@ -1230,7 +1244,7 @@ export default function Studio() {
       if (!base) setActive({ key, program, state: {}, editing: null });
     };
     // Only a tool can be moved on from, and not when the person said they meant a change.
-    const canMoveOn = () => !!base && !asChange && isTool(base.program);
+    const canMoveOn = () => !!base && as !== "change" && isTool(base.program);
     /** Saves the open tool as a step, and makes the reply a tool of its own. */
     const moveOn = () => {
       const next = settled(base),
@@ -1264,24 +1278,73 @@ export default function Studio() {
         h: Math.round(b.h),
         centre: [Math.round(b.x + b.w / 2), Math.round(b.y + b.h / 2)],
       };
+    /** The step each number stands for in this request. A new tool that isn't saved yet comes after the last. */
+    const numbered: (string | undefined)[] = [
+      ...layers.map((l) => l.id),
+      ...(base && base.editing == null ? [undefined] : []),
+    ];
+    const openId = base?.editing != null ? layers[base.editing]?.id : undefined;
+    const boxes = new Map(
+      layers.map((l) => [l.id, measured([{ el: slots[l.id] ?? null, place: l.place }])]),
+    );
+    const openBox =
+      base &&
+      (openId && active?.editing !== base.editing
+        ? boxes.get(openId)
+        : measured([{ el: previewG, place: base.place }]));
+    const about = (program: string) => ({
+      title: titleIn(program, "Step"),
+      parts: partsOf(program).map(words),
+      background: isBackground(program) || undefined,
+    });
+    // One list of what is on the canvas, bottom to top, in the order the steps are numbered.
     const scene = {
-      steps: layers.flatMap((l, i) => {
-        const b = round(measured([{ el: slots[l.id] ?? null, place: l.place }]));
-        return b ? [{ step: i + 1, title: l.title, ...b }] : [];
-      }),
-      openTool: base
-        ? round(
-            measured([
-              {
-                el:
-                  base.editing != null && active?.editing !== base.editing
-                    ? (slots[layers[base.editing]?.id] ?? null)
-                    : previewG,
-                place: base.place,
-              },
-            ]),
-          )
-        : null,
+      steps: layers.map((l, i) =>
+        l.id === openId
+          ? { step: i + 1, open: true }
+          : { step: i + 1, ...about(l.program), ...round(boxes.get(l.id) ?? null) },
+      ),
+      openTool: base && {
+        step: (base.editing ?? layers.length) + 1,
+        saved: base.editing != null,
+        ...about(base.program),
+        ...round(openBox ?? null),
+      },
+      selected: selected.length ? selected : undefined,
+    };
+    /** The reply revises a saved step: open that step, so the change lands on it. */
+    const turnTo = (on: number | undefined) => {
+      const id = on ? numbered[on - 1] : undefined;
+      if (as === "next" || !id || id === openId) return false;
+      const next = settled(base),
+        i = next.findIndex((l) => l.id === id);
+      if (i < 0) return false;
+      if (next !== layers) commit({ layers: next });
+      const l = next[i],
+        to: Base = {
+          program: l.program,
+          state: l.state,
+          editing: i,
+          place: l.place,
+          follow: false,
+        };
+      if (spoken.current.base === base) spoken.current.base = to; // later words still refer to this part
+      base = to;
+      within = null;
+      past = [];
+      turned = true;
+      open(l.program, l.state, i, l.place);
+      follow.current = false;
+      setJob({ text, refine: true });
+      return true;
+    };
+    let turned = false;
+    /** Acts on what the first line of the reply says it is about. */
+    const steer = (soFar: string) => {
+      if (turned) return;
+      const { step, on } = aimOf(soFar);
+      if (step === "change") turnTo(on);
+      else if (step === "next" && canMoveOn()) moveOn();
     };
     try {
       const res = await fetch("/api/studio", {
@@ -1291,14 +1354,13 @@ export default function Studio() {
           prompt: text,
           canvas: edgesOf(size),
           scene,
-          drawing: layers.map(({ title, program, state, place }) => ({
-            title,
-            ...asSent(program, state),
-            place,
-          })),
+          drawing: layers.flatMap(({ id, program, state, place }, i) =>
+            id === openId ? [] : [{ step: i + 1, ...asSent(program, state), place }],
+          ),
           current: base && asSent(base.program, base.state),
           inside: within || undefined,
-          change: asChange || undefined,
+          as,
+          recent: recent.current,
         }),
         signal: ctrl.signal,
       });
@@ -1323,7 +1385,8 @@ export default function Studio() {
           return;
         }
         // Samples don't say whether they are a next part, so compare titles.
-        if (canMoveOn() && uiOf(sample.program)?.props?.title !== reading.openTool?.title) moveOn();
+        if (canMoveOn() && base && titleIn(sample.program, "") !== titleIn(base.program, ""))
+          moveOn();
         setStatus("No API key yet: this is a hand-written tool.");
         // Stream it line by line, as a model would.
         await new Promise((r) => setTimeout(r, 700));
@@ -1351,18 +1414,97 @@ export default function Studio() {
             throw new Error(program.slice(failed + 1));
           }
           const soFar = programIn(program, true);
-          if (canMoveOn() && isNextPart(soFar)) moveOn();
+          steer(soFar);
           show(soFar);
         }
       }
       if (ctrl.signal.aborted) return;
       program = named(programIn(program));
-      if (canMoveOn() && isNextPart(program)) moveOn();
+      steer(program);
+      const aim = aimOf(program);
+      // It revised a step without saying which: the only one with that title.
+      if (!base && aim.step === "change" && isTool(program)) {
+        const same = layers.filter((l) => l.title === titleIn(program, ""));
+        if (same.length === 1) turnTo(layers.indexOf(same[0]) + 1);
+      }
       if (!isUsable(uiOf(program)))
         throw new Error(
           "That reply couldn't be turned into a tool. Ask again, or say it another way.",
         );
       const ui = uiOf(program);
+      if (ui?.typeName === "Edit" || ui?.typeName === "Command" || ui?.typeName === "Ask") {
+        // These act on their own, so wait until the person has finished speaking.
+        while (hearing.current && !ctrl.signal.aborted)
+          await new Promise((r) => setTimeout(r, 100));
+        if (ctrl.signal.aborted) return;
+        if (ui.typeName === "Edit") {
+          const saved = settled(base),
+            openNow = base && (saved.find((l) => !layers.includes(l))?.id ?? openId),
+            idOf = (n: number) => {
+              const id = numbered[n - 1];
+              return n - 1 in numbered && (!id || id === openId) ? (openNow ?? undefined) : id;
+            };
+          const { steps, did, now } = applyEdit(
+            saved,
+            (ui.props?.actions as unknown[]).filter(isElementNode),
+            idOf,
+            (id) => (id === openNow ? openBox : boxes.get(id)),
+            () => `l${nextKey++}`,
+          );
+          if (!did.length)
+            throw new Error("Nothing in the drawing matched that. Try naming the step.");
+          const back = openNow ? steps.findIndex((l) => l.id === now.get(openNow)) : -1;
+          if (saved !== layers) commit({ layers: saved });
+          commit({ layers: steps });
+          flushSync(() => {
+            setJob(null);
+            setAfter("done");
+            if (back >= 0) {
+              const l = steps[back];
+              follow.current = false;
+              open(l.program, l.state, back, l.place);
+            } else setActive(null);
+            setStatus(`${did.join(" ")} Undo puts it back.`);
+          });
+          remember(text, did.join(" "));
+        } else if (ui.typeName === "Ask") {
+          const list = (ui.props?.choices as unknown[]).filter((c) => typeof c === "string");
+          flushSync(() => {
+            setJob(null);
+            setAfter("done");
+            if (!base) setActive(null);
+            setIdeas({
+              key: base ? active?.key : undefined,
+              list: list.slice(0, 3),
+              question: String(ui.props?.question),
+            });
+          });
+          remember(text, `Asked: ${ui.props?.question}`);
+        } else {
+          const on = Number(ui.props?.on),
+            act = String(ui.props?.do);
+          flushSync(() => {
+            setJob(null);
+            setAfter("done");
+            if (!base) setActive(null);
+          });
+          if (act !== "undo") remember(text, act === "open" ? `Opened step ${on}` : `Did ${act}`);
+          // After that has rendered, so the action sees the studio as it is now.
+          setTimeout(() => {
+            const now = acts.current;
+            if (act === "open" && layers[on - 1]) now?.openStep(on - 1);
+            else if (act === "undo") now?.undo();
+            else if (act === "redo") now?.redo();
+            else if (act === "add" && base) now?.apply();
+            else if (act === "discard" && base) now?.close();
+            else if (act === "export") now?.exportSvg();
+            else setStatus("There is nothing to do that to.", true);
+          });
+        }
+        // Discard ignores a click that lands just after a request ends, but a command isn't one.
+        if (ui.typeName !== "Command") jobEnded.current = Date.now();
+        return;
+      }
       if (ui?.typeName === "Draw" || ui?.typeName === "Canvas") {
         // Neither of these changes the open tool, so save it first.
         const next = settled(base);
@@ -1411,12 +1553,32 @@ export default function Studio() {
         setIdeas({ key: opened, list: ideasOf(program) });
       });
       jobEnded.current = Date.now();
-      void verdict.then((got) => {
-        const o = abort.current === ctrl ? offerFor(reading, got, !!saved) : null; // ignored if a newer request has started
-        if (o) {
-          setOffer({ ...o, text, base, from: saved?.id, key: opened });
-        }
-      });
+      remember(
+        text,
+        `${aim.step === "change" || base ? "Changed" : "Made"} ${titleIn(program, "options")}`,
+      );
+      if (!as && aim.unsure) {
+        const moved = saved as Layer | null; // set inside moveOn, which the compiler can't see
+        const other = numbered[(aim.on ?? 0) - 1] ?? moved?.id,
+          title = layers.find((l) => l.id === other)?.title ?? moved?.title;
+        if (base)
+          setOffer({
+            say: "Or was that a new part?",
+            act: "Make it its own step",
+            text,
+            base,
+            key: opened,
+          });
+        else if (other && title)
+          setOffer({
+            say: `Or was that a change to ${title}?`,
+            act: `Change ${title} instead`,
+            id: other,
+            text,
+            base,
+            key: opened,
+          });
+      }
     } catch (err) {
       if (ctrl.signal.aborted) return;
       setStatus((err as Error).message, true);
@@ -1433,7 +1595,7 @@ export default function Studio() {
   useEffect(() => {
     const q = queued.current;
     queued.current = null;
-    if (q) void ask(q.text, q.base, q.asChange);
+    if (q) void ask(q.text, q.base, q.as);
   }, [askedAgain]); // eslint-disable-line react-hooks/exhaustive-deps -- once per askAgain
   const offered = offer && active?.key === offer.key ? offer : null; // only for the tool it was made for
   // Shown with the tool they came with and after it is saved, but not while another step is open or options are being compared.
@@ -1452,7 +1614,7 @@ export default function Studio() {
       if (next !== layers) commit({ layers: next });
     }
     setActive(null);
-    askAgain({ text, base: null });
+    askAgain({ text, base: null, as: "next" });
   }
   /** Redoes the request the other way it could be read. */
   function takeOffer() {
@@ -1465,14 +1627,11 @@ export default function Studio() {
       if (now)
         putAway({ tool: now, past: toolPast, future: toolFuture, doc: history.doc, by: "discard" });
     };
-    if (offer.kind === "new") {
+    if (!offer.id) {
       putAside(); // undo can bring the revised tool back
       return nextPart(text, base);
     }
-    if (offer.kind === "open") {
-      return changeInstead(layers.findIndex((l) => l.id === offer.from));
-    }
-    changeInstead(offer.step);
+    changeInstead(layers.findIndex((l) => l.id === offer.id));
     function changeInstead(i: number) {
       const l = layers[i];
       if (!l) return;
@@ -1481,7 +1640,7 @@ export default function Studio() {
       askAgain({
         text,
         base: { program: l.program, state: l.state, editing: i, place: l.place, follow: false },
-        asChange: true,
+        as: "change",
       });
     }
   }
@@ -1504,6 +1663,9 @@ export default function Studio() {
       listen,
       apply,
       close,
+      undo,
+      redo,
+      exportSvg,
       remove,
       duplicate,
       reorder,
@@ -1550,11 +1712,7 @@ export default function Studio() {
         onRedo={!streaming && !drawing && canRedo ? redo : undefined}
         onCanvas={sizing ? undefined : () => openCanvas()}
         onStep={(i, more) => (more ? toggle(i) : openStep(i))}
-        onExport={
-          layers.length && !active && !streaming
-            ? () => artRef.current && downloadSvg(artRef.current, board)
-            : undefined
-        }
+        onExport={layers.length && !active && !streaming ? exportSvg : undefined}
       />
 
       <main className="st-main" style={{ "--ratio": view.w / view.h } as CSSProperties}>
@@ -1855,7 +2013,7 @@ export default function Studio() {
                 </>
               ) : !streaming && !prompt && ideas.length > 0 ? (
                 <>
-                  Next
+                  {ideasFor?.question ?? "Next"}
                   {ideas.map((idea) => (
                     <button
                       key={idea}
@@ -1863,8 +2021,8 @@ export default function Studio() {
                       className="ui-btn is-small is-filled st-idea"
                       onClick={() => {
                         cancelVoice();
-                        if (active && isTool(active.program)) nextPart(idea, openTool());
-                        else ask(idea);
+                        if (ideasFor?.question) ask(idea);
+                        else nextPart(idea, openTool());
                       }}
                     >
                       {idea}

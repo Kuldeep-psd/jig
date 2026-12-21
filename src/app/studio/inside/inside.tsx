@@ -401,6 +401,7 @@ const FILES = [
   ["src/app/studio/select.tsx", "Dragging a box to select several parts"],
   ["src/app/studio/voice.ts", "Speaking instead of typing"],
   ["src/lib/studio/program.ts", "Reads and extends programs as text: adding or removing parts"],
+  ["src/lib/studio/actions.ts", "Carries out changes to steps that are already in the drawing"],
   ["src/lib/studio/geometry.ts", "Curves, placement and canvas sizes"],
   [
     "src/generated/studio-spec.json",
@@ -418,6 +419,18 @@ const ABILITIES: [string, string][] = [
   [
     "Change the open part",
     "Ask again while it is open (“thinner”, “another colour”). Values you set by hand are kept unless the change is about them.",
+  ],
+  [
+    "Change a part you finished",
+    "Name it (“make the face blue”) while anything else is open. Its own step opens again with the change, and the rest stays as it was.",
+  ],
+  [
+    "Change the whole drawing",
+    "“Night colours”, “move everything up”, “put the moon behind the hills”, “remove the numerals”. One undo takes it all back.",
+  ],
+  [
+    "Ask when it isn't clear",
+    "If a request could go either way, Jig says what it did and offers the other reading, or asks before doing anything.",
   ],
   [
     "Move on to the next part",
@@ -460,10 +473,10 @@ const ABILITIES: [string, string][] = [
 ];
 const LIMITS = [
   "The drawing lives in the open tab: reloading the page loses it.",
-  "Asking for a change works on one tool at a time, not on several selected parts.",
+  "One request can change the shape of one step. Colours, values, position and order can change on many at once.",
   "Fills are flat colours: no gradients or pictures.",
   "It can't open existing SVG files or images.",
-  "A request can be up to 2,000 characters long, and the model sees the first 40 steps of a drawing.",
+  "A request can be up to 2,000 characters long.",
 ];
 const KEYS: [string, string][] = [
   ...DRAW_TOOLS.map((t): [string, string] => [t.key, t.label]),
@@ -477,12 +490,15 @@ const KEYS: [string, string][] = [
 
 const PLAIN: Record<string, string> = {
   Reply: "Kinds of reply",
+  "Changes to the drawing": "Changes to the drawing",
   "Shapes (preview)": "Shapes",
   "Handles (on the artboard)": "Handles",
   Panel: "Card controls",
 };
 const ABOUT: Record<string, string> = {
-  Reply: "What a request can come back as. The model picks one of these four and fills it in.",
+  Reply: "What a request can come back as. The model picks one of these and fills it in.",
+  "Changes to the drawing":
+    "What a request can do to steps that are already there. Code carries these out, so a step that isn't named can't change.",
   "Shapes (preview)": "What the tool draws. They read the tool's values, so they move as you drag.",
   "Handles (on the artboard)": "The knobs. Each one sits on the art and writes one value.",
   Panel: "For what can't be dragged on the art, such as colour and line width.",

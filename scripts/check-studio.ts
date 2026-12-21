@@ -16,7 +16,7 @@ import {
   STUDIO_NOTES,
 } from "../src/app/studio/inside/demos";
 import { problems as problemsFound } from "../src/lib/studio/check";
-import { offerFor } from "../src/lib/studio/decide";
+import { applyEdit, type Step } from "../src/lib/studio/actions";
 import {
   insertPoint,
   markCorners,
@@ -710,16 +710,118 @@ check(
     : ["none does"],
 );
 check("the examples work", promptOptions.examples.flatMap(problems));
-const open = { request: "x", openTool: { title: "Tower", parts: ["tower"] }, steps: [] },
-  read = (noul: number, movedOn: boolean) =>
-    offerFor(open, { answers: { edit: { noul } } }, movedOn)?.kind;
-check(
-  "the other reading is offered only when it differs",
-  JSON.stringify([read(0.9, false), read(0.1, false), read(0.9, true), read(0.1, true)]) ===
-    '[null,"new","open",null]'
-    ? []
-    : [read(0.9, false), read(0.1, false), read(0.9, true), read(0.1, true)],
-);
+
+// ---------- Changes to steps already in the drawing ----------
+{
+  const step = (id: string, title: string, program: string, state = {}): Step => ({
+    id,
+    title,
+    program: `root = Reply(t)\nt = Tool("${title}", "h", [a], [], [], "Add")\n${program}`,
+    state,
+  });
+  const drawing = [
+    step("sky", "Sky", `$sky = "#88bbee"\na = Backdrop($sky)`),
+    step(
+      "face",
+      "Face",
+      `$r = 440\n$paper = "#ffffff"\na = Circle(500, 500, $r, $paper, "#111111", 20)`,
+    ),
+    step(
+      "hands",
+      "Hands",
+      `$c = "#111111"\n$w = 20\na = Bar(500, 500, 30, 300, $w, 0, 0, $c)\ntint = Swatches($c, ["#111111", "#c00000"], "Colour")`,
+      { $w: 44 },
+    ),
+    step("dot", "Dot", `a = Circle(700, 300, 40, "#c00000")`),
+  ];
+  const boxes: Record<string, { x: number; y: number; w: number; h: number }> = {
+    face: { x: 60, y: 60, w: 880, h: 880 },
+    dot: { x: 660, y: 260, w: 80, h: 80 },
+  };
+  let made = 0;
+  const run = (actions: string) => {
+    const ui = uiOf(`root = Reply(e)\ne = Edit([${actions}])`);
+    return applyEdit(
+      drawing,
+      (ui?.props.actions as unknown[]).filter(isElementNode),
+      (n) => drawing[n - 1]?.id,
+      (id) => boxes[id],
+      () => `new${++made}`,
+    );
+  };
+  const titles = (e: ReturnType<typeof run>) => e.steps.map((s) => s.title).join();
+  const untouched = (e: ReturnType<typeof run>, ...changed: string[]) =>
+    drawing.every((s) => changed.includes(s.title) || e.steps.includes(s));
+  const same = (got: unknown, want: unknown) =>
+    JSON.stringify(got) === JSON.stringify(want) ? [] : [got];
+
+  const set = run('Values([2], {r: 300, paper: "#000000", nothing: 4})');
+  check(
+    "Values changes only values the step has",
+    same(set.steps[1].state, { $r: 300, $paper: "#000000" }),
+  );
+  check("Values leaves the other steps alone", untouched(set, "Face") ? [] : [set]);
+  check(
+    "a changed step is drawn again",
+    set.steps[1].id !== "face" && set.now.get("face") === set.steps[1].id ? [] : [set],
+  );
+  check("Values ignores a value of the wrong kind", same(run('Values([2], {r: "big"})').did, []));
+  check(
+    "Values keeps what the person set",
+    same(run('Values([3], {c: "#c00000"})').steps[2].state, { $w: 44, $c: "#c00000" }),
+  );
+
+  const red = run('Recolour([2, 3], "#111111", "#FF0000")');
+  check(
+    "Recolour reaches a colour written in place",
+    red.steps[1].program.includes('"#FF0000", 20') ? [] : [red.steps[1]],
+  );
+  check(
+    "Recolour reaches a value, and keeps the swatches",
+    red.steps[2].state.$c === "#FF0000" && red.steps[2].program.includes('["#111111", "#c00000"]')
+      ? []
+      : [red.steps[2]],
+  );
+  check("Recolour stays inside the steps named", untouched(red, "Face", "Hands") ? [] : [red]);
+
+  const smaller = run("Move([2, 4], 0, 0, 0.5)");
+  const [cx, cy] = placePoint(smaller.steps[1].place!, 500, 500);
+  check(
+    "steps resize together about their shared centre",
+    same([cx, cy, smaller.steps[1].place!.scale], [500, 500, 0.5]),
+  );
+  check("a background never moves", same(run("Move([1], 50, 0)").did, []));
+  check("Delete", same(titles(run("Delete([2, 4])")), "Sky,Hands"));
+  check("Delete without steps does nothing", same(run("Delete()").steps.length, 4));
+  check("a step that doesn't exist is ignored", same(run("Delete([9])").did, []));
+  check(
+    "Order to the back stays above the background",
+    same(titles(run('Order([4], "back")')), "Sky,Dot,Face,Hands"),
+  );
+  check(
+    "Order below another step",
+    same(titles(run('Order([3], "below", 2)')), "Sky,Hands,Face,Dot"),
+  );
+  check(
+    "Order above another step",
+    same(titles(run('Order([2], "above", 3)')), "Sky,Hands,Face,Dot"),
+  );
+  check(
+    "Copy lands beside the original",
+    same(
+      [titles(run("Copy([4], 100, 0)")), run("Copy([4], 100, 0)").steps[4].place!.x],
+      ["Sky,Face,Hands,Dot,Dot", 100],
+    ),
+  );
+  check(
+    "actions follow a step through earlier changes",
+    same(run("Values([2], {r: 300}), Move([2], 10, 0), Delete([4])").did, [
+      "Changed Face.",
+      "Moved Face.",
+      "Removed Dot.",
+    ]),
+  );
+}
 
 const { length } = generateSystemPrompt({ cloud: true, library, promptOptions });
 console.log(
