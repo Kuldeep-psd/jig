@@ -333,14 +333,8 @@
     gap: 8px;
     padding: 0 8px;
   }
-  .st-panel .ts-modes {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: 1fr;
-    gap: var(--g1);
-  }
-  .st-panel .ts-details,
-  .st-panel .ts-more {
+  .st-panel .ts-details {
+    gap: 24px;
     min-height: 0;
   }
   .st-panel .ts-actions {
@@ -522,8 +516,7 @@
 }
 
 /* ---------- Values ---------- */
-.ts-details,
-.ts-more {
+.ts-details {
   overscroll-behavior: contain;
   animation: ui-fade linear both;
   animation-timeline: scroll(self block);
@@ -541,13 +534,13 @@
     opacity: 0;
   }
 }
-/* The six tools fill a card's width exactly, so here they need no rule between them */
-.ts-more .ui-tools {
-  justify-content: space-between;
-  gap: 0;
+/* The row a knob or an assumption leads to */
+.ts-details [data-on] {
+  scroll-margin: 24px;
 }
-.ts-more .ui-tools .is-after-gap {
-  margin: 0;
+.ts-details [data-on] .ui-field {
+  background: var(--fill-2);
+  color: var(--t1);
 }
 .ts-glyph {
   flex: none;
@@ -791,7 +784,7 @@
   left: calc(100% + 16px);
   translate: 0 -50%;
 }
-:is(.ts-where, .ts-details, .ts-more, .st-status) [data-tip]::after {
+:is(.ts-where, .ts-details, .st-status) [data-tip]::after {
   display: none;
 } /* these scroll, and would cut it off */
 @media (pointer: coarse) {
@@ -1458,18 +1451,10 @@
   .ts-card-title {
     max-width: min(55%, 220px);
   }
-  .ts-modes {
-    grid-area: 3 / 1;
-    display: flex;
-    gap: var(--g1);
-  }
   .ts-actions {
-    grid-area: 3 / 2;
+    grid-area: 3 / 1 / auto / -1;
   }
-  .ts-bar:not(:has(.ts-modes)) .ts-actions {
-    grid-column: 1 / -1;
-  }
-  :is(.ts-modes, .ts-actions) .ui-btn {
+  .ts-actions .ui-btn {
     flex: 0 1 auto;
     padding: 0 10px;
   }
@@ -1479,8 +1464,7 @@
   .ts-progress li:not(.is-now) {
     display: none;
   }
-  .ts-details,
-  .ts-more {
+  .ts-details {
     grid-row: 3;
     align-self: start;
     max-height: 100%;
@@ -1529,14 +1513,13 @@
 }
 /* Its keyboard is up, for a number in the card: the prompt and what was assumed make room */
 @media (max-width: 559px) and (max-height: 560px) {
-  .st-main:has(:is(.ts-details, .ts-more) input:focus) .st-ask,
+  .st-main:has(.ts-details input:focus) .st-ask,
   .ts-about {
     display: none;
   }
   .ts-bar {
     grid-template-rows: var(--c) var(--c);
   }
-  .ts-modes,
   .ts-actions {
     grid-row: 2;
   }
@@ -1561,8 +1544,7 @@
   .ts-bar {
     grid-area: 1 / 2;
   }
-  .ts-details,
-  .ts-more {
+  .ts-details {
     grid-area: 2 / 2;
   }
   .ui-tools.st-tools {
@@ -1587,7 +1569,6 @@
 /* Without scroll timelines the fade would hold its last frame. */
 @supports not (animation-timeline: scroll()) {
   .ts-details,
-  .ts-more,
   .st-steps ol {
     animation: none;
   }
@@ -1604,7 +1585,6 @@
   .ts-detent,
   .st-card-wrap,
   .ts-details,
-  .ts-more,
   .st-empty,
   .is-making .st-num i {
     animation: none !important;

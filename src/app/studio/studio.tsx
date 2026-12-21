@@ -187,7 +187,6 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
   const [trial, setTrial] = useState<{ size: CanvasSize; view: CanvasSize } | null>(null); // a canvas size being tried out
   const [handDrawing, setHandDrawing] = useState<{ kind: DrawKind; into: boolean } | null>(null);
   const [drawOpen, setDrawOpen] = useState(false);
-  const [positioning, setPositioning] = useState(false);
   const [previewG, setPreviewG] = useState<SVGGElement | null>(null);
   const [handleG, setHandleG] = useState<SVGGElement | null>(null);
   const [slots, setSlots] = useState<Record<string, SVGGElement | null>>({});
@@ -223,29 +222,28 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
         ?.focus({ preventScroll: true });
     setPiece(to);
     setDetail(undefined);
-    setPositioning(false);
     if (!to && piece) leave(); // zooming in by hand is theirs to undo
   };
-  /** Closes the details and returns focus to the button that opened them. */
+  /** Nothing in the panel is picked out any more, and focus goes back to the button that did it. */
   const opener = useRef<Element | null>(null);
   const show = (d: Detail) => {
     if (d) opener.current = document.activeElement;
     setDetail(d);
   };
   const shut = () => {
-    if (document.activeElement?.closest(".ts-details, .ts-more")) {
+    if (document.activeElement?.closest(".ts-details")) {
       const back =
         opener.current?.isConnected && opener.current.closest(".ts-bar")
           ? (opener.current as HTMLElement)
-          : cardRef.current?.querySelector<HTMLElement>(".ts-modes [aria-expanded]");
+          : cardRef.current?.querySelector<HTMLElement>(".ts-bar");
       back?.focus({ preventScroll: true });
     }
-    setPositioning(false);
     setDetail(undefined);
   };
   const drawControl = useRef<DrawControl>(null);
   const stepsRef = useRef<HTMLOListElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  const scroll = useRef(0); // how far down the panel they are
 
   // The drawing as plain markup for option previews: no focus stops, roles or labels from the live drawing.
   const snapshot = useCallback(() => {
@@ -265,6 +263,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
   function open(program: string, state: State, editing: number | null, place?: Place) {
     liveState.current = state;
     lastEdit.current = 0; // so the first edit is its own undo step
+    scroll.current = 0;
     setActive({ key: nextKey++, program, state, editing, place });
     setToolPast([]);
     setToolFuture([]);
@@ -521,7 +520,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
   };
   const canvasBox = bounds(trial?.size ?? canvas),
     whole = bounds(trial?.view ?? canvas),
-    inside = active && !handDrawing && !positioning ? piece : null;
+    inside = active && !handDrawing ? piece : null;
   const { svg, setSvg, view, viewBox, cut, unit, away, leave, zoomed } = useZoom({
     previewG,
     handleG,
@@ -572,24 +571,22 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
       }
     });
     if (d.kind === "text") {
-      flushSync(() => {
-        if (joined) go(piecesOf(joined).at(-1) ?? null);
-        setDetail("all");
-      });
+      if (joined) flushSync(() => go(piecesOf(joined).at(-1) ?? null));
       const boxes = cardRef.current?.querySelectorAll<HTMLInputElement>(".ts-text input");
       boxes?.[boxes.length - 1]?.select();
     }
   }
 
   // ---------- Moving the whole step ----------
-  const framed =
+  const sits =
     !!active &&
     !inside &&
     !handDrawing &&
-    !streaming &&
+    (!streaming || !!job?.refine) && // its position stays in the panel while it is reworked
     isTool(active.program) &&
     !isBackground(active.program);
-  const outline = useOutline(framed ? previewG : null);
+  const framed = sits && !streaming;
+  const outline = useOutline(sits ? previewG : null);
   const placed =
     outline && repivot(active?.place, outline.x + outline.w / 2, outline.y + outline.h / 2);
   const setPlace = (place: Place) => setActive((a) => a && { ...a, place });
@@ -653,7 +650,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
     pointerleave: () => {
       if (tagRef.current) tagRef.current.textContent = "";
     },
-    // A click zooms into a piece, or opens its details if it is already open or the only one.
+    // A click zooms into a piece.
     // The second click of a double click is ignored: the view has moved, so it would hit something else.
     click: (e: MouseEvent) => {
       const t = tap.current;
@@ -669,26 +666,25 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
       )
         return;
       if (tagRef.current) tagRef.current.textContent = "";
-      if (t.piece === inside || !several()) setDetail((d) => (d === "all" ? undefined : "all"));
-      else go(t.piece);
+      if (t.piece !== inside && several()) go(t.piece);
     },
   });
   function reorder(by: 1 | -1) {
     const i = active?.editing;
     if (i == null) return;
     if (joining((now) => now.reorder(by))) return;
-    const ls = [...save()];
+    const ls = [...save()],
+      at = scroll.current;
     [ls[i], ls[i + by]] = [ls[i + by], ls[i]];
     commit({ steps: ls });
     open(ls[i + by].program, ls[i + by].state, i + by, ls[i + by].place);
-    setPositioning(positioning);
+    scroll.current = at; // so Forward can be pressed again
   }
   function duplicate() {
     if (!active) return duplicateSelection();
     if (!isTool(active.program) || joining((now) => now.duplicate())) return;
     const ls = save();
     addCopies([ls[active.editing ?? ls.findIndex((l) => !steps.includes(l))]], ls);
-    setPositioning(positioning);
   }
   /** Adds copies of steps on top, a little way off, and picks them. */
   function addCopies(from: Step[], ls: Step[], times = 1) {
@@ -941,9 +937,9 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
       letGo();
       if (!p.moved) {
         if (p.ids || e.shiftKey) return;
-        // A click on empty canvas closes the details first, then zooms out, then puts the tool down.
+        // A click on empty canvas lets go of what is picked out first, then zooms out, then puts the tool down.
         if (!(e.target as Element).closest(".st-preview")) {
-          if (detail || positioning) shut();
+          if (detail) shut();
           else if (inside) go(null);
           else if (active) apply();
         }
@@ -1118,13 +1114,6 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
     sizing: trySize,
     resize,
     position: {
-      on: positioning,
-      toggle: () => {
-        if (!positioning) putDown();
-        go(null);
-        setPositioning(!positioning);
-        if (!positioning) svg?.scrollIntoView({ block: "nearest" });
-      },
       place: placed,
       set: typedPlace,
       order: reorder,
@@ -1137,6 +1126,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
     editing: active?.editing != null,
     follow,
     ticking,
+    scroll,
     note: () => note(),
     ask: (text) => void ask(text),
     back: origin >= 0,
@@ -1183,12 +1173,12 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
           "input:not([type=checkbox], [type=range], [type=color]), textarea, select, [contenteditable]",
         );
       if (e.key === "Escape") {
-        // One step back out at a time: voice, the box being typed in, a drag, the values, the piece, the tool.
+        // One step back out at a time: voice, the box being typed in, a drag, the value picked out, the piece, the tool.
         if (listening && !streaming) {
           cancelVoice();
           setPrompt("");
         } else if (typing && !streaming) {
-          if (el?.closest(".ts-details, .ts-more")) shut();
+          if (el?.closest(".ts-details")) shut();
           if (document.activeElement === el) el?.blur();
         } else if (pressed.current?.moved || moving) letGo();
         else if (active && !streaming && press.current === "noted" && toolPast.length) {
@@ -1197,7 +1187,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
           grab.current = null;
           setToolPast((p) => p.slice(0, -1));
           reopen(toolPast[toolPast.length - 1]);
-        } else if ((detail || positioning) && active && !streaming) shut();
+        } else if (detail && active && !streaming) shut();
         else if (inside && !streaming) go(null);
         else if (active || streaming) close();
         else if (selection.length) setSelectedIds([]);

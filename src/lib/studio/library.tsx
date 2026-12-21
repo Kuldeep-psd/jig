@@ -58,9 +58,9 @@ import { functions } from "./functions";
 import { Header } from "./header";
 import { NumberField } from "./number-field";
 
-/** What the panel shows: one knob's values, one control, or every value here. Undefined is the usual: what can't be dragged. */
-export type Detail = { handle: number; link: string } | { panel: number } | "all" | undefined;
-const linkOf = (d: Detail) => (d && typeof d === "object" && "link" in d ? d.link : undefined);
+/** What is picked out in the panel: one knob's values, or one control. */
+export type Detail = { handle: number; link: string } | { panel: number } | undefined;
+const linkOf = (d: Detail) => (d && "link" in d ? d.link : undefined);
 // ---------- Host context: where a tool draws, and what Apply does ----------
 export type StudioHost = {
   previewLayer: SVGGElement | null;
@@ -97,7 +97,7 @@ export type StudioHost = {
   /** Shows a size being tried out (held still while a knob is down), or null to go back. */
   sizing?: (size: CanvasSize | null, dragging?: boolean) => void;
   resize?: (size: CanvasSize) => void;
-  /** Overview first: which piece the person has gone into, if any, and whose details are open. `away` are knobs too far off to show from there. */
+  /** Overview first: which piece the person has gone into, if any, and which of its values is picked out. `away` are knobs too far off to show from there. */
   zoom?: {
     piece: string | null;
     away: number[];
@@ -108,8 +108,6 @@ export type StudioHost = {
   /** Where the whole step sits. */
   place?: Place;
   position?: {
-    on: boolean;
-    toggle: () => void;
     place: Place | null;
     set: (p: Place) => void;
     order: (by: 1 | -1) => void;
@@ -117,6 +115,8 @@ export type StudioHost = {
     canLower: boolean;
     duplicate: () => void;
   };
+  /** How far down the panel they are. Outlives the remount when a tool is changed. */
+  scroll?: { current: number };
   /** What is arriving right now, in a few words, e.g. "Drawing the shapes". */
   busy?: string;
   /** While a new tool streams in: what has arrived so far, as a list the card carries on once OpenUI draws it. */
@@ -842,7 +842,7 @@ function Knob({
   );
 }
 const fieldName = (statementId: string | undefined, key: string) => `${statementId ?? "h"}.${key}`;
-/** The same handles draw twice: as knobs on the art, and as rows of exact values. A string shows the rows of that knob alone. */
+/** The same handles draw twice: as knobs on the art, and as rows of exact values. A string is the knob picked out, for rows that hold many. */
 const AsRow = createContext<boolean | string>(false);
 const fmt = (v: number) =>
   (Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 10) / 10).toString();
@@ -1376,6 +1376,7 @@ const PointsHandle = defineComponent({
     const host = useHost(),
       unit = host?.unit ?? 1,
       row = useContext(AsRow);
+    const [listed, setListed] = useState(false); // a pencil line has a hundred points, so its rows wait until they are asked for
     const program = host?.program ?? "",
       target = isReactiveAssign(props.points) ? props.points.target : "";
     // The same points can be drawn one way per style; the gate's value says which is showing.
@@ -1449,13 +1450,13 @@ const PointsHandle = defineComponent({
           </div>
         );
       return (
-        <details className="ts-points">
+        <details className="ts-points" onToggle={(e) => setListed(e.currentTarget.open)}>
           <summary className="ui-btn is-row">
             <Icon d={ICONS.chevron} size={14} />
             {props.label ? `${props.label}s` : "Points"} ({pts.length})
           </summary>
           <ol className="ui-fade-y">
-            {pts.map((p, i) => (
+            {(listed ? pts : []).map((p, i) => (
               <li key={i} data-knob={`${statementId}.${i}`}>
                 <span className="ts-nth">{i + 1}</span>
                 <NumberField
@@ -1768,7 +1769,10 @@ function PositionControls() {
   if (!a) return null;
   const p = a.place;
   return (
-    <div className="ui-group">
+    <div className="ui-group ts-position" role="group" aria-label="Position" inert={host.streaming}>
+      <span className="ui-label" aria-hidden="true">
+        Position
+      </span>
       {p && (
         <>
           <div className="ui-pair">
@@ -1880,6 +1884,20 @@ const Tool = defineComponent({
     useEffect(() => {
       if (lost) leave?.(null);
     }, [lost, leave]);
+    const values = useRef<HTMLDivElement>(null),
+      picked = JSON.stringify(z?.detail),
+      scroll = host?.scroll;
+    useLayoutEffect(() => {
+      if (values.current && scroll) values.current.scrollTop = scroll.current;
+    }, [scroll]);
+    // A knob or an assumption leads to its row. From the keyboard, the focus goes there too.
+    useEffect(() => {
+      const row = picked && values.current?.querySelector("[data-on]");
+      if (!row) return;
+      row.scrollIntoView({ block: "nearest" });
+      if (document.activeElement?.matches(".ts-bar button:focus-visible"))
+        row.querySelector<HTMLElement>("input, button, summary")?.focus({ preventScroll: true });
+    }, [picked]);
     const where = useRef<HTMLUListElement>(null);
     // Where they are stays in view when the names run past the bar.
     useEffect(() => {
@@ -1947,18 +1965,14 @@ const Tool = defineComponent({
           : knobs.filter((h) => h.left && !z?.away.includes(h.i)),
       panel = here(props.panel, changes?.panel, [], changes?.shows),
       controls = panel.filter((c) => c.on);
-    // What can't be dragged is always there. A knob's numbers come when it is clicked, or all of them with Values.
-    const detail = z?.detail ?? "panel",
-      knob = detail && typeof detail === "object" && "link" in detail ? detail : null,
-      only = detail && typeof detail === "object" && "panel" in detail ? detail.panel : null;
-    const rows = !z || detail === "all" ? handles : handles.filter((h) => h.i === knob?.handle),
+    // Every value is there. Where the whole step sits comes last, and only outside its pieces.
+    const detail = z?.detail,
+      knob = detail && "link" in detail ? detail : null,
+      only = detail && "panel" in detail ? detail.panel : null,
+      sits = inside < 0 && !!host.position && !!(host.position.place || host.editing),
       open =
         !z ||
-        ((!!rows.length ||
-          ((detail === "all" || detail === "panel") && !!controls.length) ||
-          controls.some((c) => c.i === only)) &&
-          !host.position?.on &&
-          !!(host.handleLayer || host.streaming));
+        (!!(handles.length || controls.length || sits) && !!(host.handleLayer || host.streaming));
     const title = String(props.title ?? ""),
       many = !!z && !arriving && (shown.length > 1 || gone.length > 0);
     const hint =
@@ -1967,7 +1981,7 @@ const Tool = defineComponent({
             .filter(Boolean)
             .join(" ")
         : handles.length
-          ? "Drag a knob to shape it. Click a knob for its exact value and colour."
+          ? "Drag a knob to shape it, or set its exact value below."
           : controls.length
             ? "Set it below."
             : "Nothing to adjust here. Ask for a change below.";
@@ -1997,14 +2011,14 @@ const Tool = defineComponent({
               d: Detail = link
                 ? { handle: knobAt, link }
                 : control < 0
-                  ? "all"
+                  ? undefined
                   : { panel: control };
             return [
               {
                 ...g,
                 to,
                 d,
-                on: (z?.piece ?? null) === to && JSON.stringify(detail) === JSON.stringify(d),
+                on: (z?.piece ?? null) === to && !!d && picked === JSON.stringify(d),
               },
             ];
           });
@@ -2020,7 +2034,7 @@ const Tool = defineComponent({
               type="button"
               className="ui-btn is-small is-filled"
               aria-pressed={a.on}
-              disabled={host.streaming || (!host.handleLayer && !host.position?.on)}
+              disabled={host.streaming || !host.handleLayer}
               onClick={() => {
                 setReading(a.ways && !a.on ? a.name : null);
                 z?.go(a.on ? null : a.to);
@@ -2090,37 +2104,6 @@ const Tool = defineComponent({
         <Header
           name={title}
           about={about}
-          modes={
-            z &&
-            !arriving && (
-              <>
-                <button
-                  type="button"
-                  className="ui-btn is-filled"
-                  aria-expanded={detail === "all" && open}
-                  disabled={host.streaming || !(handles.length || host.position?.on)}
-                  onClick={() => {
-                    const back = !!host.position?.on;
-                    if (back) host.position?.toggle();
-                    z.show(!back && detail === "all" && open ? undefined : "all");
-                  }}
-                >
-                  Values
-                </button>
-                {host.position && (
-                  <button
-                    type="button"
-                    className="ui-btn is-filled"
-                    aria-expanded={host.position.on}
-                    disabled={host.streaming}
-                    onClick={host.position.toggle}
-                  >
-                    Position
-                  </button>
-                )}
-              </>
-            )
-          }
           where={
             <>
               <h2 className="ui-title ts-card-title" title={title}>
@@ -2238,18 +2221,22 @@ const Tool = defineComponent({
         </Header>
         {!arriving && (
           <Details
+            ref={values}
             className="ts-details"
             role="group"
             aria-label={inside < 0 ? "Values" : `${pieceName(pieces[inside], inside)} values`}
             hidden={!open}
+            onScroll={(e) => {
+              if (scroll) scroll.current = e.currentTarget.scrollTop;
+            }}
           >
-            {rows.length > 0 && (
+            {handles.length > 0 && (
               <div className="ui-group ts-values" inert={host.streaming}>
-                <AsRow.Provider value={knob ? knob.link : true}>
-                  {rows.map((h) => (
-                    <div key={h.i}>{renderNode(h.node)}</div>
-                  ))}
-                </AsRow.Provider>
+                {handles.map((h) => (
+                  <AsRow.Provider key={h.i} value={h.i === knob?.handle ? knob.link : true}>
+                    <div data-on={h.i === knob?.handle || undefined}>{renderNode(h.node)}</div>
+                  </AsRow.Provider>
+                ))}
               </div>
             )}
             {panel.length > 0 && (
@@ -2259,17 +2246,13 @@ const Tool = defineComponent({
                 inert={host.streaming}
               >
                 {panel.map((c) => (
-                  <div key={c.i} hidden={!c.on || (only !== null && c.i !== only)}>
+                  <div key={c.i} hidden={!c.on} data-on={(c.on && c.i === only) || undefined}>
                     {renderNode(c.node)}
                   </div>
                 ))}
               </div>
             )}
-          </Details>
-        )}
-        {!!z && !host.streaming && host.position?.on && (
-          <Details className="ts-more" role="group" aria-label="Position">
-            <PositionControls />
+            {sits && <PositionControls />}
           </Details>
         )}
       </>

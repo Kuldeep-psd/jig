@@ -458,7 +458,10 @@ const ABILITIES: [string, string][] = [
     "Go into a piece",
     "When a step has several pieces, such as a hand and its hub, or one you drew into it, they are listed with its controls. Go into one to see only its knobs, take it out or put it back.",
   ],
-  ["Type exact values", "Click a knob for its exact value and colour. Values opens them all."],
+  [
+    "Type exact values",
+    "They are all in the panel, with the step's position under them. Click a knob to find its own.",
+  ],
   [
     "Select several steps",
     "Drag a box on empty canvas, or Shift-click. Then move, resize, turn, duplicate or delete them together.",
