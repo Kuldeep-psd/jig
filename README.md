@@ -2,15 +2,15 @@
 
 Ask for a part of a drawing, and get the tool for making it. You make the art.
 
-![Jig with a clock in progress: each part is its own step, and the open part has its own knobs on the drawing](docs/jig.png)
+![A clock being drawn in Jig. Each part is a step in the sidebar, and the open part has its own knobs on the drawing.](docs/jig.png)
 
-Ask an image generator for a clock and you get a clock, finished, take it or leave it. Ask Jig for a clock and you get a tool for making the clock face, with the few knobs that face needs, sitting right on the drawing. Drag them until it looks right. Then ask for the hands.
+In a workshop, a jig is a tool you build to make one particular part. Here the model builds it. Ask for a clock and you get a tool for the clock's face, with a knob on the drawing for its size and a slider for its rim. Drag until it looks right, then ask for the hands. The face is saved as a step, and the hands arrive with knobs of their own.
 
-In a workshop, a jig is a tool you build to make one particular part. That is what the model does here, every time you ask.
+Jig is built with [OpenUI](https://www.openui.com). None of the tools are written in advance: each one is a short OpenUI Lang program that the model writes for the part you asked for.
 
-## Try it
+## Run it
 
-You need Node.js 22 or later.
+You need Node.js 22.12 or later.
 
 ```bash
 npm install
@@ -20,58 +20,82 @@ npm run dev
 
 Open http://localhost:3000.
 
-To let the model write the tools, put an OpenUI Gateway key in `.env` as `THESYS_API_KEY`. `npx @openuidev/cli@latest generate-api-key` makes one. The default model is Claude Sonnet 5.5; it uses Gateway credits, or your own Anthropic key added in the [Thesys Console](https://console.thesys.dev/byok). To run Jig free, set `JIG_MODEL=google/gemini-4-hydrogen-free`, which is a little slower. Any other model on the [Gateway list](https://www.openui.com/cloud/gateway/models) can go there too.
+Without an API key, Jig runs on a few hand-written sample tools. "A clock face", "a symmetric leaf" and "a sunburst" are good ones to start with.
 
-Without a key, Jig still opens and runs on a few hand-written sample tools, starting with "a clock face".
+To have the model write the tools, create an OpenUI Gateway key with `npx @openuidev/cli@latest generate-api-key` and save it in `.env` as `THESYS_API_KEY`. The default model is Claude Sonnet 5.5, which needs [Gateway credits](https://www.openui.com/docs/gateway/pricing-credits) or your own provider key. To use a free model, add this line too:
 
-### A one-minute tour
+```bash
+JIG_MODEL=google/gemini-4-hydrogen-free
+```
 
-1. Ask for `a swiss railway clock`. You get the face, and only the face.
-2. Drag a knob on the drawing. The values change in the page, and the model is not called.
-3. Click the hands under Next, or ask for `the hands`. The face is saved as its own step, and the hands open with their own knobs.
-4. Say `bolder`. The open part changes, and nothing new is added.
-5. Ask for `three options for the hands`. They appear on your own drawing, and the one you pick stays editable.
-6. Click the first step. The tool that made it opens again.
+Any other model on the [Gateway list](https://www.openui.com/cloud/gateway/models) works the same way.
 
-Steps 4 and 5 need a key. The others also work with the samples.
+## Try this
 
-## Where OpenUI does the work
+1. Ask for `a swiss railway clock`. You get its face, and nothing else yet.
+2. Drag the knob on the rim. The drawing follows, with no call to the model.
+3. Pick the hands from the suggestions under the prompt. The face becomes step 1.
+4. Say `bolder`. The hands change, and no step is added.
+5. Ask for `three options for the hands`. You see all three on your own drawing, and the one you choose keeps its knobs.
+6. Click the face in the sidebar. The tool that made it opens again, with the values you left.
 
-There is no fixed set of tools behind this. Every tool is an OpenUI Lang program, written for the part you asked for and drawn as it streams in.
+You can also draw by hand, resize the canvas, talk instead of typing, and export the result as SVG.
 
-- **Its own component library.** `src/lib/studio/library.tsx` defines the shapes, the handles that sit on the artboard, and the few card controls for what can't be dragged. The model picks from these and wires each one to a `$variable`.
-- **The interface is the drawing.** The preview shapes read the same `$variables` that the handles write, so dragging redraws straight away with no second model call.
-- **One part per reply.** Each reply holds a tool for one part, says whether it changes the open part or starts the next one, and names two or three parts that could follow.
-- **A step is a program plus your values.** That is why any step can be reopened, changed by hand or changed by asking.
-- **Code checks what code can check.** Knobs that move nothing are removed, a part offered as next is taken out of the current tool, and assumptions the model made are listed so you can change them.
+## How it works
 
-Open http://localhost:3000/studio/inside to see the components running live, the programs behind them, and the full system prompt the model is given.
+This is a shortened version of the clock face sample:
+
+```
+root = Reply(tool, ideas)
+tool = Tool("Clock face", "Drag the knob to size the face.", [face], [size], [rim], "Add face")
+$r = 440
+$rim = 22
+face = Circle(500, 500, $r, "#ffffff", "#111111", $rim)
+size = RadiusHandle($r, 500, 500, "Face", 100, 490, 135)
+rim = Slider($rim, 0, 60, 1, "Rim")
+ideas = ["hour marks around the rim", "two hands set to now", "a red second hand"]
+```
+
+The circle reads `$r` and the knob writes it. That shared variable is the whole connection between a control and the drawing, so once the program has arrived, dragging never waits for the model.
+
+A saved step is this program plus the values you set. Clicking a step runs the program again, which is why every part stays editable by hand or by asking.
+
+The model is told to make one part per reply and to say whether it changes the open part or starts the next one. Code then checks what it can. It removes knobs that move nothing, drops claims about assumptions that don't match the drawing, and keeps anything you drew by hand when the model revises a tool.
+
+Open http://localhost:3000/studio/inside to see every component running, the program behind each one, and the full system prompt.
 
 ## Where things are
 
-| File | What it does |
-| --- | --- |
-| `src/lib/studio/library.tsx` | The component library, and the rules the model follows |
-| `src/app/api/studio/route.ts` | Sends a request through OpenUI Gateway and streams the reply back |
-| `src/app/studio/studio.tsx` | The studio: steps, undo, the artboard, going into a part |
-| `src/lib/studio/program.ts` | Reads, checks and extends programs |
-| `src/generated/studio-spec.json` | The library written out for the model, made by `npm run generate` |
-| `scripts/check-studio.ts` | Checks the samples, the examples and the rules |
+| Path                             |                                                                               |
+| -------------------------------- | ----------------------------------------------------------------------------- |
+| `src/lib/studio/library.tsx`     | The components the model can use, and the rules and examples it is given      |
+| `src/app/api/studio/route.ts`    | Sends a request to OpenUI Gateway and streams the program back                |
+| `src/app/studio/studio.tsx`      | The studio: steps, undo, selection and requests                               |
+| `src/app/studio/zoom.ts`         | Going into one part of a tool and back out                                    |
+| `src/lib/studio/program.ts`      | Reads and edits programs: names, parts, assumptions, drawings made by hand    |
+| `src/lib/studio/check.ts`        | Finds mistakes the parser can't, such as a knob that is off the canvas        |
+| `src/lib/studio/samples.ts`      | The tools used without a key                                                  |
+| `src/generated/studio-spec.json` | The library as the model sees it. `npm run generate` writes it; don't edit it |
+| `scripts/check-studio.ts`        | The checks behind `npm run check`                                             |
+
+Before you commit:
 
 ```bash
-npm run check      # samples, examples and the one-part rule
+npm run check
 npm run typecheck
 npm run lint
-npm run build
+npm run format:check
 ```
+
+`npm run check` runs every sample, prompt example and Inside demo through the OpenUI parser, then tests the rules above. It needs no key.
 
 ## Limits
 
-- The drawing lives in the open tab. Before you reload, add the open part, then export the drawing as SVG.
-- Fills are flat colours, with no gradients or pictures.
-- The API routes have no sign-in or rate limit. Add both before putting Jig on a public address with your own key.
-- `TYPESAFE_API_KEY` is optional. It adds a "did you mean" when a request could be read two ways, and sends the request and the names of your steps to TypeSafe (typesafe.ai).
+- The drawing lives in the open tab. Reloading clears it, so export first.
+- Fills are flat colours. There are no gradients or images.
+- The API routes have no sign-in or rate limit. Add both before you put Jig online with your own key.
+- Setting `TYPESAFE_API_KEY` is optional. It lets Jig offer the other reading when a request is unclear, and sends each request to [TypeSafe](https://typesafe.ai) with the title and part names of the open tool, or the names of your steps when none is open.
 
 ## Credits
 
-Built with [OpenUI](https://www.openui.com) and [Next.js](https://nextjs.org). Icons are from [Lucide](https://lucide.dev), ISC licence, copyright Lucide Contributors. The typeface is [Inter](https://rsms.me/inter/).
+Icons are from [Lucide](https://lucide.dev) (ISC licence, copyright Lucide Contributors). The typeface is [Inter](https://rsms.me/inter/).

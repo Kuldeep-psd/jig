@@ -15,7 +15,7 @@ import { DRAW_TOOLS, DrawLayer, type DrawControl } from "../draw";
 import { BaseSheet } from "./base";
 import { OPENUI_DEMOS, OPENUI_NOTES, STUDIO_DEMOS, STUDIO_NOTES } from "./demos";
 
-type Entry = { name: string; signature: string; description: string };
+type Entry = { name: string; signature: string; description?: string };
 export type Catalog = { groups: { name: string; components: Entry[] }[]; functions: Entry[] };
 type State = Record<string, unknown>;
 const count = (c: Catalog) => c.groups.reduce((n, g) => n + g.components.length, 0);
@@ -26,23 +26,43 @@ function Near({ children }: { children: ReactNode }) {
   const [near, setNear] = useState(false);
   useEffect(() => {
     if (!el || near) return;
-    const seen = new IntersectionObserver(([e]) => e.isIntersecting && setNear(true), { rootMargin: "600px" });
+    const seen = new IntersectionObserver(([e]) => e.isIntersecting && setNear(true), {
+      rootMargin: "600px",
+    });
     seen.observe(el);
     return () => seen.disconnect();
   }, [el, near]);
-  return <div ref={setEl} className="in-live">{near && children}</div>;
+  return (
+    <div ref={setEl} className="in-live">
+      {near && children}
+    </div>
+  );
 }
 
 /** The program as it now stands: each $variable shows the value it was just dragged to. */
 const current = (program: string, state: State) =>
   program.split("\n").map((line) => {
-    const name = line.match(/^(\$\w+) = /)?.[1], value = name ? state[name] : undefined;
+    const name = line.match(/^(\$\w+) = /)?.[1],
+      value = name ? state[name] : undefined;
     if (value !== undefined) return `${name} = ${JSON.stringify(value)}`;
-    return line.replace(/Canvas\((\d+), (\d+)\)/, (_, w, h) => `Canvas(${state["canvas.w"] ?? w}, ${state["canvas.h"] ?? h})`);
+    return line.replace(
+      /Canvas\((\d+), (\d+)\)/,
+      (_, w, h) => `Canvas(${state["canvas.w"] ?? w}, ${state["canvas.h"] ?? h})`,
+    );
   });
 
 /** An artboard running one Jig program. The panel is the tool's card: all of it, only its controls, or nothing. */
-function Artboard({ program, streaming = false, card = "controls", onState }: { program: string; streaming?: boolean; card?: "full" | "controls"; onState?: (s: State) => void }) {
+function Artboard({
+  program,
+  streaming = false,
+  card = "controls",
+  onState,
+}: {
+  program: string;
+  streaming?: boolean;
+  card?: "full" | "controls";
+  onState?: (s: State) => void;
+}) {
   const [tool, setTool] = useState<{ key: number; program: string; state: State } | null>(null); // an option that was picked
   const [preview, setPreview] = useState<SVGGElement | null>(null);
   const [handles, setHandles] = useState<SVGGElement | null>(null);
@@ -56,26 +76,69 @@ function Artboard({ program, streaming = false, card = "controls", onState }: { 
   const state = useRef<State>({});
   useEffect(() => {
     if (!svg) return;
-    const seen = new ResizeObserver(([e]) => { if (e.contentRect.width) setWidth(e.contentRect.width); });
+    const seen = new ResizeObserver(([e]) => {
+      if (e.contentRect.width) setWidth(e.contentRect.width);
+    });
     seen.observe(svg);
     return () => seen.disconnect();
   }, [svg]);
-  const sizing = useCallback((size: Board | null, dragging = false) => setTrial((was) => size && { size, view: dragging && was ? was.view : { w: size.w * 1.25, h: size.h * 1.25 } }), []);
-  const shown = tool?.program ?? program, paper = bounds(trial?.size ?? board), view = bounds(trial?.view ?? board);
+  const sizing = useCallback(
+    (size: Board | null, dragging = false) =>
+      setTrial(
+        (was) =>
+          size && {
+            size,
+            view: dragging && was ? was.view : { w: size.w * 1.25, h: size.h * 1.25 },
+          },
+      ),
+    [],
+  );
+  const shown = tool?.program ?? program,
+    paper = bounds(trial?.size ?? board),
+    view = bounds(trial?.view ?? board);
   const comparing = /=\s*Compare\(/.test(shown) && !tool;
-  const restart = (note: string) => { setTool(null); setTrial(null); setRound((n) => n + 1); state.current = {}; onState?.({}); setSaid(note); };
+  const restart = (note: string) => {
+    setTool(null);
+    setTrial(null);
+    setRound((n) => n + 1);
+    state.current = {};
+    onState?.({});
+    setSaid(note);
+  };
   const host: StudioHost = {
-    previewLayer: preview, handleLayer: streaming ? null : handles, compareLayer: options, board: trial?.size ?? board, program: shown, streaming, busy: "Arriving…",
+    previewLayer: preview,
+    handleLayer: streaming ? null : handles,
+    compareLayer: options,
+    board: trial?.size ?? board,
+    program: shown,
+    streaming,
+    busy: "Arriving…",
     unit: (0.65 * Math.max(view.w, view.h)) / width,
-    editing: false, state: {}, drawing: () => "", sizing,
+    editing: false,
+    state: {},
+    drawing: () => "",
+    sizing,
     apply: () => setSaid("In the studio, this adds the part to the drawing as a step."),
     cancel: () => restart(""),
-    resize: (size) => { setBoard(size); setSaid(`The canvas is now ${size.w} × ${size.h}.`); },
-    pick: (p, s) => { setTool({ key: round + 1, program: p, state: s }); setSaid("Picked. It is now an ordinary tool: drag its knobs."); },
+    resize: (size) => {
+      setBoard(size);
+      setSaid(`The canvas is now ${size.w} × ${size.h}.`);
+    },
+    pick: (p, s) => {
+      setTool({ key: round + 1, program: p, state: s });
+      setSaid("Picked. It is now an ordinary tool: drag its knobs.");
+    },
   };
   return (
     <div className={`in-stage is-${card}`}>
-      <svg ref={setSvg} className="in-board" viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`} style={{ display: comparing ? "none" : undefined }} role="img" aria-label="Live example">
+      <svg
+        ref={setSvg}
+        className="in-board"
+        viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
+        style={{ display: comparing ? "none" : undefined }}
+        role="img"
+        aria-label="Live example"
+      >
         <rect x={paper.x} y={paper.y} width={paper.w} height={paper.h} fill="#fff" />
         <g ref={setPreview} />
         <g ref={setHandles} className="st-handles" />
@@ -84,11 +147,30 @@ function Artboard({ program, streaming = false, card = "controls", onState }: { 
       <StudioContext.Provider value={host}>
         <ThemeProvider mode="dark" darkTheme={JIG_DARK}>
           <div className="in-card">
-            <Renderer key={`${tool?.key ?? 0}.${round}`} response={shown} library={library} initialState={tool?.state} isStreaming={streaming} onStateUpdate={(s) => { state.current = { ...state.current, ...s }; onState?.(state.current); }} />
+            <Renderer
+              key={`${tool?.key ?? 0}.${round}`}
+              response={shown}
+              library={library}
+              initialState={tool?.state}
+              isStreaming={streaming}
+              onStateUpdate={(s) => {
+                state.current = { ...state.current, ...s };
+                onState?.(state.current);
+              }}
+            />
           </div>
         </ThemeProvider>
       </StudioContext.Provider>
-      {(said || tool) && <p className="in-said" role="status">{said} {tool && <button type="button" onClick={() => restart("")}>Back to the options</button>}</p>}
+      {(said || tool) && (
+        <p className="in-said" role="status">
+          {said}{" "}
+          {tool && (
+            <button type="button" onClick={() => restart("")}>
+              Back to the options
+            </button>
+          )}
+        </p>
+      )}
     </div>
   );
 }
@@ -100,44 +182,123 @@ function DrawDemo() {
   const control = useRef<DrawControl>(null);
   return (
     <div className="in-stage">
-      {program ? <Artboard program={program} /> : (
+      {program ? (
+        <Artboard program={program} />
+      ) : (
         <div className="in-board in-drawing">
-          {kind && <DrawLayer key={kind} control={control} kind={kind} viewBox="0 0 1000 1000" unit={0.65 * 1000 / 300} k={1} onDone={(d) => setProgram(drawnTool(d, 1))} onCancel={() => setKind(null)} />}
+          {kind && (
+            <DrawLayer
+              key={kind}
+              control={control}
+              kind={kind}
+              viewBox="0 0 1000 1000"
+              unit={(0.65 * 1000) / 300}
+              k={1}
+              onDone={(d) => setProgram(drawnTool(d, 1))}
+              onCancel={() => setKind(null)}
+            />
+          )}
           <p>{kind ? `Draw here with the ${kind}` : "Pick a tool, then draw here"}</p>
         </div>
       )}
-      <div className="in-kinds">{DRAW_TOOLS.map((t) => <button key={t.kind} type="button" aria-pressed={!program && kind === t.kind} onClick={() => { setKind(t.kind); setProgram(null); }}>{t.label}</button>)}</div>
+      <div className="in-kinds">
+        {DRAW_TOOLS.map((t) => (
+          <button
+            key={t.kind}
+            type="button"
+            aria-pressed={!program && kind === t.kind}
+            onClick={() => {
+              setKind(t.kind);
+              setProgram(null);
+            }}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
 
 /** Long unions of shapes say little; the names are in the list. */
-const brief = (signature: string) => signature.replace(/\((?:\w+ \| ){5,}\w+\)\[\]/g, (m) => (m.includes("Circle") ? (m.includes("Handle") ? "(shapes and handles)[]" : "shapes[]") : "handles[]"));
+const brief = (signature: string) =>
+  signature.replace(/\((?:\w+ \| ){5,}\w+\)\[\]/g, (m) =>
+    m.includes("Circle")
+      ? m.includes("Handle")
+        ? "(shapes and handles)[]"
+        : "shapes[]"
+      : "handles[]",
+  );
 
 function Component({ entry, set }: { entry: Entry; set: "studio" | "openui" }) {
   const { name, signature, description } = entry;
-  const program = set === "studio" ? STUDIO_DEMOS[name] : OPENUI_DEMOS[name], note = set === "studio" ? STUDIO_NOTES[name] : OPENUI_NOTES[name];
+  const program = set === "studio" ? STUDIO_DEMOS[name] : OPENUI_DEMOS[name],
+    note = set === "studio" ? STUDIO_NOTES[name] : OPENUI_NOTES[name];
   const [state, setState] = useState<State>({});
   const [said, setSaid] = useState("");
   const whole = ["Tool", "Compare", "Canvas"].includes(name);
   // For a single part the Reply and Tool around it are only wrapping.
-  const lines = program && current(program, state).filter((l) => set === "openui" || whole || !/^(?:root|tool) = /.test(l));
+  const lines =
+    program &&
+    current(program, state).filter(
+      (l) => set === "openui" || whole || !/^(?:root|tool) = /.test(l),
+    );
   return (
     <section className="in-row" id={`${set}-${name}`} aria-label={name}>
-      {name === "Draw" && set === "studio" ? <Near><DrawDemo /></Near>
-        : !program ? <p className="in-note">{note}</p>
-        : set === "studio" ? <Near><Artboard program={program} card={whole ? "full" : "controls"} onState={setState} /></Near>
-        : <Near>
-            <div className="in-openui">
-              <ThemeProvider mode="light"><Renderer response={program} library={openuiLibrary} onStateUpdate={(s) => setState((was) => ({ ...was, ...s }))} onAction={(e) => setSaid(`Sends this to the assistant: “${(e.params as { message?: string } | undefined)?.message ?? e.type}”`)} /></ThemeProvider>
-            </div>
-            {said && <p className="in-said" role="status">{said}</p>}
-          </Near>}
+      {name === "Draw" && set === "studio" ? (
+        <Near>
+          <DrawDemo />
+        </Near>
+      ) : !program ? (
+        <p className="in-note">{note}</p>
+      ) : set === "studio" ? (
+        <Near>
+          <Artboard program={program} card={whole ? "full" : "controls"} onState={setState} />
+        </Near>
+      ) : (
+        <Near>
+          <div className="in-openui">
+            <ThemeProvider mode="light">
+              <Renderer
+                response={program}
+                library={openuiLibrary}
+                onStateUpdate={(s) => setState((was) => ({ ...was, ...s }))}
+                onAction={(e) =>
+                  setSaid(
+                    `Sends this to the assistant: “${(e.params as { message?: string } | undefined)?.message ?? e.type}”`,
+                  )
+                }
+              />
+            </ThemeProvider>
+          </div>
+          {said && (
+            <p className="in-said" role="status">
+              {said}
+            </p>
+          )}
+        </Near>
+      )}
       <div className="in-words">
         <h4>{name}</h4>
         <p>{description}</p>
-        {lines && <pre className="in-code" tabIndex={0} aria-label={`${name} example`}>{lines.map((l, i) => <span key={i} data-value={l.startsWith("$") || undefined} data-own={l.includes(`${name}(`) || undefined}>{l}{"\n"}</span>)}</pre>}
-        <details><summary>What it accepts</summary><code className="in-signature">{brief(signature)}</code></details>
+        {lines && (
+          <pre className="in-code" tabIndex={0} aria-label={`${name} example`}>
+            {lines.map((l, i) => (
+              <span
+                key={i}
+                data-value={l.startsWith("$") || undefined}
+                data-own={l.includes(`${name}(`) || undefined}
+              >
+                {l}
+                {"\n"}
+              </span>
+            ))}
+          </pre>
+        )}
+        <details>
+          <summary>What it accepts</summary>
+          <code className="in-signature">{brief(signature)}</code>
+        </details>
       </div>
     </section>
   );
@@ -147,33 +308,82 @@ function Component({ entry, set }: { entry: Entry; set: "studio" | "openui" }) {
 const REPLAY = SAMPLE_TOOLS.find((t) => t.prompt === "A sunburst")!;
 const STAGES: [RegExp, string][] = [
   [/Tool\("/, "The tool's name and its parts come first, so the bar can open straight away."],
-  [/^\$/m, "Then the values the person will be able to change, each starting at a sensible number."],
+  [
+    /^\$/m,
+    "Then the values the person will be able to change, each starting at a sensible number.",
+  ],
   [/^\w+ = (?:Radial|Circle)\(.*\n/m, "Each shape is drawn as soon as its line is complete."],
   [/Handle\(.*\n/, "Knobs and controls come last, tied to those values."],
 ];
 function Replay() {
-  const full = REPLAY.program, [at, setAt] = useState(full.length), [playing, setPlaying] = useState(false), [state, setState] = useState<State>({});
+  const full = REPLAY.program,
+    [at, setAt] = useState(full.length),
+    [playing, setPlaying] = useState(false),
+    [state, setState] = useState<State>({});
+  const running = playing && at < full.length;
   useEffect(() => {
-    if (!playing) return;
+    if (!running) return;
     const timer = setInterval(() => setAt((n) => Math.min(full.length, n + 6)), 30);
     return () => clearInterval(timer);
-  }, [playing, full]);
-  const ended = at >= full.length, text = full.slice(0, at), running = playing && !ended;
+  }, [running, full]);
+  const ended = at >= full.length,
+    text = full.slice(0, at);
   const stage = ended ? STAGES.length : STAGES.findLastIndex(([seen]) => seen.test(text));
-  const go = (n: number) => { setAt(n); setState({}); };
+  const go = (n: number) => {
+    setAt(n);
+    setState({});
+  };
   return (
     <div className="in-replay">
       <div className="in-words">
         <div className="in-play">
-          <button type="button" onClick={() => { if (running) return setPlaying(false); if (ended) go(0); setPlaying(true); }}>{running ? "Pause" : ended ? "Play the reply" : "Continue"}</button>
-          <input type="range" min={0} max={full.length} value={at} aria-label="How much of the reply has arrived" onChange={(e) => { setPlaying(false); go(Number(e.target.value)); }} />
+          <button
+            type="button"
+            onClick={() => {
+              if (running) return setPlaying(false);
+              if (ended) go(0);
+              setPlaying(true);
+            }}
+          >
+            {running ? "Pause" : ended ? "Play the reply" : "Continue"}
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={full.length}
+            value={at}
+            aria-label="How much of the reply has arrived"
+            onChange={(e) => {
+              setPlaying(false);
+              go(Number(e.target.value));
+            }}
+          />
         </div>
-        <pre className="in-code" tabIndex={0} aria-label="The reply, in OpenUI Lang">{(ended ? current(full, state) : text.split("\n")).map((l, i) => <span key={i} data-value={l.startsWith("$") || undefined}>{l}{"\n"}</span>)}</pre>
+        <pre className="in-code" tabIndex={0} aria-label="The reply, in OpenUI Lang">
+          {(ended ? current(full, state) : text.split("\n")).map((l, i) => (
+            <span key={i} data-value={l.startsWith("$") || undefined}>
+              {l}
+              {"\n"}
+            </span>
+          ))}
+        </pre>
       </div>
-      <Artboard key={ended ? "whole" : "arriving"} program={ended ? full : text} streaming={!ended} onState={ended ? setState : undefined} />
+      <Artboard
+        key={ended ? "whole" : "arriving"}
+        program={ended ? full : text}
+        streaming={!ended}
+        onState={ended ? setState : undefined}
+      />
       <ul className="in-stages">
-        {STAGES.map(([, words], i) => <li key={i} data-on={i === stage || undefined}>{words}</li>)}
-        <li data-on={ended || undefined}>Now it is yours. Drag a knob: only the numbers in the program change, and the model is not asked again.</li>
+        {STAGES.map(([, words], i) => (
+          <li key={i} data-on={i === stage || undefined}>
+            {words}
+          </li>
+        ))}
+        <li data-on={ended || undefined}>
+          Now it is yours. Drag a knob: only the numbers in the program change, and the model is not
+          asked again.
+        </li>
       </ul>
     </div>
   );
@@ -181,30 +391,70 @@ function Replay() {
 
 const FILES = [
   ["src/lib/studio/library.tsx", "The component library, and the rules the model follows"],
-  ["src/app/api/studio/route.ts", "Sends a request to the model through OpenUI Gateway and streams the reply back"],
-  ["src/app/studio/studio.tsx", "The studio: steps, undo, the artboard, and going into a part"],
+  [
+    "src/app/api/studio/route.ts",
+    "Sends a request to the model through OpenUI Gateway and streams the reply back",
+  ],
+  ["src/app/studio/studio.tsx", "The studio: steps, undo, selection and requests"],
+  ["src/app/studio/zoom.ts", "Going into one part of a tool and back out"],
   ["src/app/studio/draw.tsx", "The drawing tools, and the frame that resizes and turns a step"],
   ["src/app/studio/select.tsx", "Dragging a box to select several parts"],
   ["src/app/studio/voice.ts", "Speaking instead of typing"],
   ["src/lib/studio/program.ts", "Reads and extends programs as text: adding or removing parts"],
   ["src/lib/studio/geometry.ts", "Curves, placement and canvas sizes"],
-  ["src/generated/studio-spec.json", "The library written out for the model, made by npm run generate"],
+  [
+    "src/generated/studio-spec.json",
+    "The library written out for the model, made by npm run generate",
+  ],
   ["scripts/check-studio.ts", "Checks every sample tool, and every example on this page"],
 ];
 
 // ---------- What it can do ----------
 const ABILITIES: [string, string][] = [
-  ["Make a tool for a part", "Ask for anything. You get the first part of it, with the knobs and colours that part needs, and the parts after it are offered under Next."],
-  ["Change the open part", "Ask again while it is open (“thinner”, “another colour”). Values you set by hand are kept unless the change is about them."],
-  ["Move on to the next part", "Ask for another part, or click one under Next. The open one is kept as its own layer, and the new one gets its own tool."],
-  ["Compare versions", "Ask for options, and 2 to 4 of them appear on your own drawing. Pick one and it stays editable."],
-  ["Speak instead of typing", "It starts on the first pause and adjusts as you add more. Works in browsers with speech recognition, such as Chrome and Safari."],
-  ["Draw by hand", "Pen, pencil, rectangle, ellipse, line and text. What you draw becomes a tool too, so it gets knobs and can be changed by asking."],
-  ["Go into a piece", "When a part has several pieces, such as a hand and its hub, or one you drew into it, they are listed above the drawing. Go into one to see only its knobs, take it out or put it back."],
-  ["Type exact values", "Click a knob for its exact value and colour. Values in the bar opens them all."],
-  ["Select several parts", "Drag a box on empty canvas, or Shift-click. Then move, resize, turn, duplicate or delete them together."],
-  ["Reopen any step", "Each step keeps the tool that made it, so you can go back and drag it again."],
-  ["Change the canvas", "Any size from 100 to 4000 on a side, by ratio, by number or by dragging an edge."],
+  [
+    "Make a tool for a part",
+    "Ask for anything. You get the first part of it, with the knobs and colours that part needs, and the parts after it are offered under Next.",
+  ],
+  [
+    "Change the open part",
+    "Ask again while it is open (“thinner”, “another colour”). Values you set by hand are kept unless the change is about them.",
+  ],
+  [
+    "Move on to the next part",
+    "Ask for another part, or click one under Next. The open one is kept as its own step, and the new one gets its own tool.",
+  ],
+  [
+    "Compare versions",
+    "Ask for options, and 2 to 4 of them appear on your own drawing. Pick one and it stays editable.",
+  ],
+  [
+    "Speak instead of typing",
+    "It starts on the first pause and adjusts as you add more. Works in browsers with speech recognition, such as Chrome and Safari.",
+  ],
+  [
+    "Draw by hand",
+    "Pen, pencil, rectangle, ellipse, line and text. What you draw becomes a tool too, so it gets knobs and can be changed by asking.",
+  ],
+  [
+    "Go into a piece",
+    "When a part has several pieces, such as a hand and its hub, or one you drew into it, they are listed above the drawing. Go into one to see only its knobs, take it out or put it back.",
+  ],
+  [
+    "Type exact values",
+    "Click a knob for its exact value and colour. Values in the bar opens them all.",
+  ],
+  [
+    "Select several parts",
+    "Drag a box on empty canvas, or Shift-click. Then move, resize, turn, duplicate or delete them together.",
+  ],
+  [
+    "Reopen any step",
+    "Each step keeps the tool that made it, so you can go back and drag it again.",
+  ],
+  [
+    "Change the canvas",
+    "Any size from 100 to 4000 on a side, by ratio, by number or by dragging an edge.",
+  ],
   ["Undo everything", "Every change can be undone and redone, including tools you discarded."],
   ["Export", "Saves the drawing as an SVG file."],
 ];
@@ -217,10 +467,20 @@ const LIMITS = [
 ];
 const KEYS: [string, string][] = [
   ...DRAW_TOOLS.map((t): [string, string] => [t.key, t.label]),
-  ["Enter", "Finish a path, or place a shape in the middle"], ["Esc", "Put the tool down, close it, or clear the selection"], ["Delete", "Delete the open step or the selection"], ["⌘Z", "Undo"], ["⇧⌘Z", "Redo"], ["Shift-click", "Select several parts"],
+  ["Enter", "Finish a path, or place a shape in the middle"],
+  ["Esc", "Put the tool down, close it, or clear the selection"],
+  ["Delete", "Delete the open step or the selection"],
+  ["⌘Z", "Undo"],
+  ["⇧⌘Z", "Redo"],
+  ["Shift-click", "Select several parts"],
 ];
 
-const PLAIN: Record<string, string> = { Reply: "Kinds of reply", "Shapes (preview)": "Shapes", "Handles (on the artboard)": "Handles", Panel: "Card controls" };
+const PLAIN: Record<string, string> = {
+  Reply: "Kinds of reply",
+  "Shapes (preview)": "Shapes",
+  "Handles (on the artboard)": "Handles",
+  Panel: "Card controls",
+};
 const ABOUT: Record<string, string> = {
   Reply: "What a request can come back as. The model picks one of these four and fills it in.",
   "Shapes (preview)": "What the tool draws. They read the tool's values, so they move as you drag.",
@@ -230,17 +490,33 @@ const ABOUT: Record<string, string> = {
 
 type Props = { studio: Catalog; openui: Catalog; rules: string[]; prompt: string; model: string };
 export default function Inside({ studio, openui, rules, prompt, model }: Props) {
-  const shared = useMemo(() => ["Slider", "SegmentedControl"].filter((n) => openui.groups.some((g) => g.components.some((c) => c.name === n))), [openui]);
+  const shared = useMemo(
+    () =>
+      ["Slider", "SegmentedControl"].filter((n) =>
+        openui.groups.some((g) => g.components.some((c) => c.name === n)),
+      ),
+    [openui],
+  );
   const own = count(studio) - shared.length;
-  const toc = (set: "studio" | "openui", c: Catalog) => c.groups.map((g) => (
-    <details key={g.name} open={set === "studio"}><summary>{PLAIN[g.name] ?? g.name}</summary>
-      <ul>{g.components.map(({ name }) => <li key={name}><a href={`#${set}-${name}`}>{name}</a></li>)}</ul>
-    </details>
-  ));
+  const toc = (set: "studio" | "openui", c: Catalog) =>
+    c.groups.map((g) => (
+      <details key={g.name} open={set === "studio"}>
+        <summary>{PLAIN[g.name] ?? g.name}</summary>
+        <ul>
+          {g.components.map(({ name }) => (
+            <li key={name}>
+              <a href={`#${set}-${name}`}>{name}</a>
+            </li>
+          ))}
+        </ul>
+      </details>
+    ));
   return (
     <div className="in-root">
       <nav className="in-nav" aria-label="On this page">
-        <Link href="/studio" className="in-back">Open the studio</Link>
+        <Link href="/studio" className="in-back">
+          Open the studio
+        </Link>
         <a href="#how">How it works</a>
         <a href="#can">What it can do</a>
         <a href="#base">The base</a>
@@ -253,59 +529,163 @@ export default function Inside({ studio, openui, rules, prompt, model }: Props) 
       <main className="in-main">
         <header>
           <h1>Inside Jig</h1>
-          <p>You ask for a part, and the model builds the tool to make it. It does that by putting together the components on this page. Almost everything here is running, so try dragging it.</p>
+          <p>
+            You ask for a part, and the model builds the tool to make it. It does that by putting
+            together the components on this page. Almost everything here is running, so try dragging
+            it.
+          </p>
         </header>
 
         <section id="how">
           <h2>How it works</h2>
           <ol className="in-steps">
-            <li><b>You ask.</b> By typing, by speaking or by picking an idea.</li>
-            <li><b>The studio sends the request</b> with the canvas size, every step drawn so far, and the open tool if there is one.</li>
-            <li><b>{model} writes a short program</b> in OpenUI Lang, using only the components below. It is called through OpenUI Gateway, which checks the program against the library and fixes mistakes on the way.</li>
-            <li><b>The program is drawn while it arrives.</b> Play one below to see it happen.</li>
-            <li><b>You make the part with the tool.</b> Dragging changes values in the page, without asking the model again.</li>
-            <li><b>Add keeps it as a step:</b> the program plus your values. That is why any step can be reopened, or changed by asking.</li>
+            <li>
+              <b>You ask.</b> By typing, by speaking or by picking an idea.
+            </li>
+            <li>
+              <b>The studio sends the request</b> with the canvas size, every step drawn so far, and
+              the open tool if there is one.
+            </li>
+            <li>
+              <b>{model} writes a short program</b> in OpenUI Lang, using only the components below.
+              It is called through OpenUI Gateway, which checks the program against the library and
+              fixes mistakes on the way.
+            </li>
+            <li>
+              <b>The program is drawn while it arrives.</b> Play one below to see it happen.
+            </li>
+            <li>
+              <b>You make the part with the tool.</b> Dragging changes values in the page, without
+              asking the model again.
+            </li>
+            <li>
+              <b>Add keeps it as a step:</b> the program plus your values. That is why any step can
+              be reopened, or changed by asking.
+            </li>
           </ol>
           <h3>A reply, piece by piece</h3>
           <p>This is the sample reply for “{REPLAY.prompt}”, slowed down.</p>
           <Replay />
           <h3>Where things live</h3>
-          <dl className="in-files">{FILES.map(([file, does]) => <div key={file}><dt><code>{file}</code></dt><dd>{does}</dd></div>)}</dl>
+          <dl className="in-files">
+            {FILES.map(([file, does]) => (
+              <div key={file}>
+                <dt>
+                  <code>{file}</code>
+                </dt>
+                <dd>{does}</dd>
+              </div>
+            ))}
+          </dl>
         </section>
 
         <section id="can">
           <h2>What it can do</h2>
-          <dl className="in-can">{ABILITIES.map(([name, words]) => <div key={name}><dt>{name}</dt><dd>{words}</dd></div>)}</dl>
+          <dl className="in-can">
+            {ABILITIES.map(([name, words]) => (
+              <div key={name}>
+                <dt>{name}</dt>
+                <dd>{words}</dd>
+              </div>
+            ))}
+          </dl>
           <h3>What it can&apos;t do yet</h3>
-          <ul className="in-limits">{LIMITS.map((l) => <li key={l}>{l}</li>)}</ul>
+          <ul className="in-limits">
+            {LIMITS.map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
           <h3>Keys</h3>
-          <dl className="in-keys">{KEYS.map(([key, does]) => <div key={key}><dt><kbd>{key}</kbd></dt><dd>{does}</dd></div>)}</dl>
+          <dl className="in-keys">
+            {KEYS.map(([key, does]) => (
+              <div key={key}>
+                <dt>
+                  <kbd>{key}</kbd>
+                </dt>
+                <dd>{does}</dd>
+              </div>
+            ))}
+          </dl>
         </section>
 
         <section id="base">
           <h2>The base</h2>
-          <p>Every part of the interface is made of these five things. The model never chooses a size, a colour or a corner for the interface, so whatever it puts together already belongs.</p>
+          <p>
+            Every part of the interface is made of these five things. The model never chooses a
+            size, a colour or a corner for the interface, so whatever it puts together already
+            belongs.
+          </p>
           <BaseSheet />
         </section>
 
         <section id="components">
           <h2>Jig components</h2>
-          <p>{count(studio)} components: {own} made for Jig, plus {shared.join(" and ")} from OpenUI. The words under each name are exactly what the model reads when it chooses one. Drag a knob and watch the number change in the program beside it.</p>
-          {studio.groups.map((g) => <div key={g.name}><h3>{PLAIN[g.name] ?? g.name}</h3>{ABOUT[g.name] && <p>{ABOUT[g.name]}</p>}{g.components.map((c) => <Component key={c.name} entry={c} set="studio" />)}</div>)}
+          <p>
+            {count(studio)} components: {own} made for Jig, plus {shared.join(" and ")} from OpenUI.
+            The words under each name are exactly what the model reads when it chooses one. Drag a
+            knob and watch the number change in the program beside it.
+          </p>
+          {studio.groups.map((g) => (
+            <div key={g.name}>
+              <h3>{PLAIN[g.name] ?? g.name}</h3>
+              {ABOUT[g.name] && <p>{ABOUT[g.name]}</p>}
+              {g.components.map((c) => (
+                <Component key={c.name} entry={c} set="studio" />
+              ))}
+            </div>
+          ))}
         </section>
 
         <section id="openui">
           <h2>OpenUI components</h2>
-          <p>The {count(openui)} components that come with OpenUI. Jig takes two of them, {shared.join(" and ")}. Its shapes and handles are its own.</p>
-          {openui.groups.map((g) => <div key={g.name}><h3>{g.name}</h3>{g.components.map((c) => <Component key={c.name} entry={c} set="openui" />)}</div>)}
+          <p>
+            The {count(openui)} components that come with OpenUI. Jig takes two of them,{" "}
+            {shared.join(" and ")}. Its shapes and handles are its own.
+          </p>
+          {openui.groups.map((g) => (
+            <div key={g.name}>
+              <h3>{g.name}</h3>
+              {g.components.map((c) => (
+                <Component key={c.name} entry={c} set="openui" />
+              ))}
+            </div>
+          ))}
         </section>
 
         <section id="model">
           <h2>What the model is told</h2>
-          <p>With every request the model gets one long set of instructions, {prompt.length.toLocaleString("en")} characters, made from the Jig library: how to write OpenUI Lang, every component and function, the rules below, and a few examples.</p>
-          <details><summary>{rules.length} rules</summary><ol className="in-rules">{rules.map((r) => <li key={r}>{r}</li>)}</ol></details>
-          <details><summary>{studio.functions.length} functions it can use in a program</summary><dl className="in-files">{studio.functions.map((f) => <div key={f.name}><dt><code>@{f.signature}</code></dt><dd>{f.description}</dd></div>)}</dl></details>
-          <details><summary>The full system prompt, word for word</summary><pre className="in-code in-prompt" tabIndex={0}>{prompt}</pre></details>
+          <p>
+            With every request the model gets one long set of instructions,{" "}
+            {prompt.length.toLocaleString("en")} characters, made from the Jig library: how to write
+            OpenUI Lang, every component and function, the rules below, and a few examples.
+          </p>
+          <details>
+            <summary>{rules.length} rules</summary>
+            <ol className="in-rules">
+              {rules.map((r) => (
+                <li key={r}>{r}</li>
+              ))}
+            </ol>
+          </details>
+          <details>
+            <summary>{studio.functions.length} functions it can use in a program</summary>
+            <dl className="in-files">
+              {studio.functions.map((f) => (
+                <div key={f.name}>
+                  <dt>
+                    <code>@{f.signature}</code>
+                  </dt>
+                  <dd>{f.description}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+          <details>
+            <summary>The full system prompt, word for word</summary>
+            <pre className="in-code in-prompt" tabIndex={0}>
+              {prompt}
+            </pre>
+          </details>
         </section>
       </main>
     </div>

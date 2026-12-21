@@ -5,7 +5,7 @@ export type SampleTool = { prompt: string; match: RegExp; program: string };
 export const SAMPLE_TOOLS: SampleTool[] = [
   {
     prompt: "A clock face",
-    match: /face|dial|circle|bezel|clock$/i,
+    match: /\b(faces?|dials?|bezels?)\b|\bclock$/i,
     program: `root = Reply(tool, ideas)
 tool = Tool("Clock face", "Drag the knob to size the face. Set the rim and the dial colour below.", [face], [size], [rim, paper], "Add face", [Assumed("White dial", $paper)])
 $r = 440
@@ -19,7 +19,7 @@ ideas = ["hour marks around the rim", "two hands set to now", "a red second hand
   },
   {
     prompt: "A symmetric leaf",
-    match: /leaf|petal|plant|foliage/i,
+    match: /\b(leaf|leaves|petals?|plants?|foliage)\b/i,
     program: `root = Reply(tool)
 tool = Tool("Leaf", "Both halves mirror each other; the midrib runs down the middle.", [leaf, vein], [base, outline, veinTip, veinWide], [leafTint, veinTint], "Add leaf", [Assumed("Mid green", $leafColor), Assumed("White vein", $veinColor)])
 $base = 780
@@ -39,7 +39,7 @@ veinTint = Swatches($veinColor, ["#ffffff", "#cfe8c9", "#1f4d2b"], "Vein colour"
   },
   {
     prompt: "A sunburst",
-    match: /sun|burst|rays|starburst/i,
+    match: /\b(sun|sunburst|starburst|burst|rays)\b/i,
     program: `root = Reply(tool)
 tool = Tool("Sunburst", "Drag along the ring to set how many rays, the diamond for how far they reach, the round knob for the core.", [rays, core], [howMany, reach, coreSize], [color], "Add sunburst", [Assumed("16 rays", $n), Assumed("Amber", $color)])
 $n = 16
@@ -55,7 +55,7 @@ color = Swatches($color, ["#f2a516", "#ff4f00", "#e30613", "#111111"], "Colour")
   },
   {
     prompt: "Swiss railway hour bars and minute ticks",
-    match: /tick|mark|bar|index|indices/i,
+    match: /\b(ticks?|marks?|bars?|index|indices)\b/i,
     program: `root = Reply(tool)
 tool = Tool("Hour and minute marks", "Drag the diamond at 12 to set how long the bars are, the small one beside it for minute ticks, the round knob for the outer edge.", [hours, minutes], [edge, hourIn, minIn], [hourW, minW], "Add marks", [Assumed("Bold Swiss bars", $hourW)])
 $outer = 400
@@ -73,7 +73,7 @@ minW = Slider($minW, 2, 30, 1, "Tick width")`,
   },
   {
     prompt: "Numerals, like a school clock",
-    match: /numer|number|digit|roman|school/i,
+    match: /\b(numerals?|numbers?|digits?|roman|school)\b/i,
     program: `root = Reply(tool)
 tool = Tool("Numerals", "Drag the knob in or out to place the numbers. Pick a style and size below.", [nums], [ring], [style, size], "Add numerals")
 $nr = 320
@@ -86,7 +86,7 @@ size = Slider($size, 30, 140, 1, "Size")`,
   },
   {
     prompt: "Bold hour and minute hands set to now",
-    match: /hand|time|now/i,
+    match: /\b(hands?|time)\b/i,
     program: `root = Reply(tool)
 tool = Tool("Hour and minute hands", "Turn each hand by its round knob and stretch it by the diamond at its tip. Or switch on the current time.", [hourHand, minuteHand], [hourTurn, hourTip, minTurn, minTip], [hourW, minW, now], "Add hands")
 $hourA = 300
@@ -108,7 +108,7 @@ now = FollowTime($hourA, $minA, $secA, "Set to now", true)`,
   },
   {
     prompt: "A red Swiss second hand",
-    match: /second hand|paddle/i,
+    match: /\bsecond hand\b/i,
     program: `root = Reply(tool)
 tool = Tool("Second hand", "Turn it by the knob, slide the disc along the hand, and size the disc by its edge.", [secHand, disc, hub], [secTurn, discAt, discSize], [color], "Add second hand", [Assumed("Swiss red", $red)])
 $secA = 90
@@ -126,4 +126,5 @@ color = Swatches($red, ["#e30613", "#ff4f00", "#111111"], "Colour")`,
 ];
 
 // Checked from the end, so the most specific clock part (second hand) wins over "hand", and face is last.
-export const sampleFor = (prompt: string) => [...SAMPLE_TOOLS].reverse().find((s) => s.match.test(prompt.trim()));
+export const sampleFor = (prompt: string) =>
+  [...SAMPLE_TOOLS].reverse().find((s) => s.match.test(prompt.trim()));

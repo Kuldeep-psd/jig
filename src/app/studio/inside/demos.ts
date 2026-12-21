@@ -3,8 +3,12 @@
 
 /** Wraps statements as a Tool: names starting with knob go on the artboard, with ctl in the panel, the rest are drawn. */
 function tool(title: string, hint: string, body: string) {
-  const names = body.split("\n").map((l) => l.split(" = ")[0]).filter((n) => !n.startsWith("$"));
-  const of = (kind: "knob" | "ctl" | "") => names.filter((n) => (kind ? n.startsWith(kind) : !/^(knob|ctl)/.test(n))).join(", ");
+  const names = body
+    .split("\n")
+    .map((l) => l.split(" = ")[0])
+    .filter((n) => !n.startsWith("$"));
+  const of = (kind: "knob" | "ctl" | "") =>
+    names.filter((n) => (kind ? n.startsWith(kind) : !/^(knob|ctl)/.test(n))).join(", ");
   return `root = Reply(tool)\ntool = Tool("${title}", "${hint}", [${of("")}], [${of("knob")}], [${of("ctl")}], "Add")\n${body}`;
 }
 const art = (body: string) => tool("Demo", "Drag the knobs.", body);
@@ -17,7 +21,11 @@ knobReach = LengthHandle($reach, 500, 440, 0, "Reach", 150, 380)`;
 
 /** Jig's own components. */
 export const STUDIO_DEMOS: Record<string, string> = {
-  Tool: tool("Flower", "Drag along the ring for more petals, and the diamond for how far they reach.", FLOWER),
+  Tool: tool(
+    "Flower",
+    "Drag along the ring for more petals, and the diamond for how far they reach.",
+    FLOWER,
+  ),
   Compare: `root = Reply(cmp)
 cmp = Compare("Pick a flower", "Each one opens as the same tool, so it stays editable.", tool, [a, b])
 ${tool("Flower", "Drag along the ring for more petals, and the diamond for how far they reach.", FLOWER).split("\n").slice(1).join("\n")}
@@ -135,7 +143,8 @@ ctl = FollowTime($h, $m, $s, "Follow the current time")`),
 };
 /** Components with nothing to run on their own, and why. */
 export const STUDIO_NOTES: Record<string, string> = {
-  Reply: "Every reply is a Reply holding one of the four below: a Tool, a Compare, a Canvas or a Draw.",
+  Reply:
+    "Every reply is a Reply holding one of the four below: a Tool, a Compare, a Canvas or a Draw.",
   Option: "Each choice in the Compare above is one Option.",
   Assumed: "Each thing Jig decided for you, shown under the tool's name until you change it.",
 };
@@ -194,6 +203,7 @@ export const OPENUI_DEMOS: Record<string, string> = {
   HtmlView: `root = HtmlView("<p style='font:16px sans-serif'>A sandboxed page.</p><button onclick='this.textContent=Date()'>What time is it?</button>", 110)`,
 };
 export const OPENUI_NOTES: Record<string, string> = {
-  Image: "Shows a photo from a web address. Not run here, so this page loads nothing from other sites.",
+  Image:
+    "Shows a photo from a web address. Not run here, so this page loads nothing from other sites.",
   YouTube: "Embeds a YouTube video. Not run here, so this page loads nothing from other sites.",
 };

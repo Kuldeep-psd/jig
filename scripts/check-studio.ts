@@ -1,51 +1,82 @@
-// Self-check: every hand-written studio tool parses against the studio library with no errors.
-// With file arguments (saved /api/studio replies), checks those instead.
-import { createParser, generateSystemPrompt, parseMessage } from "@openuidev/lang-core";
-import { readFileSync } from "node:fs";
-import spec from "../src/generated/studio-spec.json";
-import { problems as problemsFound } from "../src/lib/studio/check";
-import { handOf, withLedger, withoutDeadControls } from "../src/lib/studio/program";
-import { addToTool, assumptions, offeredParts, partsOf, controlParts, drawnTool, keepDrawn, liveControls, named, pathLines, withoutParts, withSoundAssumptions, type Drawing } from "../src/lib/studio/program";
-import { offerFor } from "../src/lib/studio/decide";
-import { insertPoint, markCorners, placePoint, repivot, shapePath, simplify, type Pt } from "../src/lib/studio/geometry";
-import { SAMPLE_TOOLS, sampleFor } from "../src/lib/studio/samples";
-import openuiSpec from "../src/generated/spec.json";
-import { OPENUI_DEMOS, OPENUI_NOTES, STUDIO_DEMOS, STUDIO_NOTES } from "../src/app/studio/inside/demos";
+// Runs every hand-written program through the real parser and checks the rules in src/lib/studio.
+// Prints only what fails.
+import {
+  createParser,
+  generateSystemPrompt,
+  isElementNode,
+  type ElementNode,
+} from "@openuidev/lang-core";
 
-// BOARD=1778x1000 when the saved replies were made for another canvas.
-const [BOARD_W, BOARD_H] = (process.env.BOARD ?? "1000x1000").split("x").map(Number);
-const parser = createParser(spec.schema as never, spec.root);
-type Node = { typeName?: string; props?: Record<string, unknown> };
-type Parsed = { root?: Node; meta: { errors?: unknown[]; unresolved?: unknown[]; orphaned?: unknown[] } };
-/** Which interface the reply picked: Tool or Compare. */
-const uiOf = (program: string) => ((parser.parse(program) as unknown as Parsed).root?.props?.ui as Node | undefined)?.typeName ?? "?";
-const BOARD = { x: 500 - BOARD_W / 2, y: 500 - BOARD_H / 2, w: BOARD_W, h: BOARD_H };
-const problems = (program: string) => problemsFound(program, (p) => parser.parse(p), BOARD);
-const files = process.argv.slice(2);
-if (files.length) {
-  let bad = 0;
-  for (const f of files) {
-    const text = readFileSync(f, "utf8");
-    const body = parseMessage(text).content;
-    const program = (body.match(/```[\w-]*\n([\s\S]*?)(?:```|$)/)?.[1] ?? body).trim();
-    const errors = problems(named(program)); // as the app reads it
-    console.log(f.split("/").pop(), uiOf(program), `${program.split("\n").length} lines`, errors.length ? JSON.stringify(errors).slice(0, 400) : "ok");
-    if (errors.length) bad++;
-  }
-  process.exit(bad ? 1 : 0);
-}
-let failed = 0;
+import openuiSpec from "../src/generated/spec.json";
+import spec from "../src/generated/studio-spec.json";
+import {
+  OPENUI_DEMOS,
+  OPENUI_NOTES,
+  STUDIO_DEMOS,
+  STUDIO_NOTES,
+} from "../src/app/studio/inside/demos";
+import { problems as problemsFound } from "../src/lib/studio/check";
+import { offerFor } from "../src/lib/studio/decide";
+import {
+  insertPoint,
+  markCorners,
+  placePoint,
+  repivot,
+  shapePath,
+  simplify,
+  type Pt,
+} from "../src/lib/studio/geometry";
+import {
+  addToTool,
+  assumptions,
+  controlParts,
+  drawnTool,
+  handOf,
+  keepDrawn,
+  liveControls,
+  named,
+  offeredParts,
+  partsOf,
+  pathLines,
+  withLedger,
+  withoutDeadControls,
+  withoutParts,
+  withSoundAssumptions,
+  type Drawing,
+} from "../src/lib/studio/program";
+import { SAMPLE_TOOLS, sampleFor } from "../src/lib/studio/samples";
+
+let passed = 0,
+  failed = 0;
+/** Passes when nothing was found wrong. */
+const check = (name: string, found: unknown[]) => {
+  if (!found.length) return passed++;
+  failed++;
+  console.error(`FAIL ${name}\n     ${JSON.stringify(found)}`);
+};
+
+const parser = createParser(spec.schema, spec.root);
+/** The Tool or Compare in a reply. */
+const uiOf = (program: string): ElementNode | undefined => {
+  const ui = parser.parse(program).root?.props.ui;
+  return isElementNode(ui) ? ui : undefined;
+};
+const problems = (program: string) => problemsFound(program, (p) => parser.parse(p));
+
+// ---------- Samples and prompt examples ----------
 for (const t of SAMPLE_TOOLS) {
-  const errors = problems(t.program);
-  const routed = sampleFor(t.prompt) === t;
-  console.log(t.prompt, errors.length || !routed ? "FAIL" : "ok", errors.length ? JSON.stringify(errors, null, 1) : routed ? "" : "routes to another sample");
-  if (errors.length || !routed) failed++;
+  check(`sample: ${t.prompt}`, problems(t.program));
+  check(
+    `"${t.prompt}" finds its own sample`,
+    sampleFor(t.prompt) === t ? [] : [sampleFor(t.prompt)?.prompt],
+  );
 }
-for (const [i, ex] of spec.promptOptions.examples.entries()) {
-  const errors = problems(ex);
-  console.log(`prompt example ${i + 1}`, errors.length ? `FAIL ${JSON.stringify(errors)}` : "ok");
-  if (errors.length) failed++;
-}
+for (const text of ["a snowman", "a handbag", "a barn", "a surface"])
+  check(`"${text}" finds no sample`, sampleFor(text) ? [sampleFor(text)?.prompt] : []);
+for (const [i, ex] of spec.promptOptions.examples.entries())
+  check(`prompt example ${i + 1}`, problems(ex));
+
+// ---------- What the checker rejects and accepts ----------
 const LISTS = `root = Reply(t)\nt = Tool("T", "h", shapes, knobs, [], "Add")\nshapes = [c, d]\nknobs = [k]\n$r = 200\nc = Circle(500, 500, $r, "#123456")\nd = Circle(300, 300, 50, "#123456")\nk = RadiusHandle($r, 500, 500)`;
 // The checker must reject replies that would render an empty or misleading comparison.
 const tool = `t = Tool("T", "h", [dots, bars], [], [], "Add")\n$style = "dots"\n$c = "#111"\ndots = Show($style == "dots", [Circle(500, 500, 10, $c)])\nbars = Show($style == "bars", [Rect(490, 100, 20, 60, 0, $c)])`;
@@ -53,164 +84,645 @@ const BAD: [string, string][] = [
   ["an empty reply", ""],
   ["prose", "Sorry, I can't help with that (try again)."],
   ["a Tool that draws nothing", `root = Reply(t)\nt = Tool("T", "h", [], [], [], "Add")`],
-  ["inline Tool", `root = Reply(cmp)\ncmp = Compare("C", "h", Tool("T", "h", [Circle(500, 500, 10)], [], [], "Add"), [a, b])\na = Option("A", {})\nb = Option("B", {})`],
-  ["style no Show tests", `root = Reply(cmp)\ncmp = Compare("C", "h", t, [a, b])\n${tool}\na = Option("A", {style: "dots"})\nb = Option("B", {style: "stars"})`],
-  ["identical options", `root = Reply(cmp)\ncmp = Compare("C", "h", t, [a, b])\n${tool}\na = Option("A", {style: "dots"})\nb = Option("B", {style: "dots", c: "#111"})`],
-  ["knob no shape reads", `root = Reply(t)\nt = Tool("T", "h", [c], [h], [], "Add")\n$r = 200\n$d = 80\nc = Circle(500, 500, $r)\nh = RadiusHandle($d, 500, 500)`],
-  ["rim knob in the middle", `root = Reply(t)\nt = Tool("T", "h", [c], [h], [], "Add")\n$rim = 24\nc = Circle(500, 500, 300, "#111", "#ccc", $rim)\nh = LengthHandle($rim, 500, 500, 90, "Rim")`],
-  ["rim width knob in the middle", `root = Reply(t)\nt = Tool("T", "h", [c], [h], [], "Add")\n$rim = 24\nc = Circle(500, 500, 300, "#111", "#ccc", $rim)\nh = WidthHandle($rim, 500, 500, 0, "Rim")`],
-  ["knobs on top of each other", `root = Reply(t)\nt = Tool("T", "h", [c], [h, k], [], "Add")\n$len = 200\n$a = 60\nc = Bar(500, 500, $a, $len, 20)\nh = LengthHandle($len, 500, 500, $a)\nk = AngleHandle($a, 500, 500, $len)`],
-  ["undeclared variable", `root = Reply(cmp)\ncmp = Compare("C", "h", t, [a, b])\n${tool}\na = Option("A", {style: "dots"})\nb = Option("B", {size: 40})`],
+  [
+    "inline Tool",
+    `root = Reply(cmp)\ncmp = Compare("C", "h", Tool("T", "h", [Circle(500, 500, 10)], [], [], "Add"), [a, b])\na = Option("A", {})\nb = Option("B", {})`,
+  ],
+  [
+    "style no Show tests",
+    `root = Reply(cmp)\ncmp = Compare("C", "h", t, [a, b])\n${tool}\na = Option("A", {style: "dots"})\nb = Option("B", {style: "stars"})`,
+  ],
+  [
+    "identical options",
+    `root = Reply(cmp)\ncmp = Compare("C", "h", t, [a, b])\n${tool}\na = Option("A", {style: "dots"})\nb = Option("B", {style: "dots", c: "#111"})`,
+  ],
+  [
+    "knob no shape reads",
+    `root = Reply(t)\nt = Tool("T", "h", [c], [h], [], "Add")\n$r = 200\n$d = 80\nc = Circle(500, 500, $r)\nh = RadiusHandle($d, 500, 500)`,
+  ],
+  [
+    "rim knob in the middle",
+    `root = Reply(t)\nt = Tool("T", "h", [c], [h], [], "Add")\n$rim = 24\nc = Circle(500, 500, 300, "#111", "#ccc", $rim)\nh = LengthHandle($rim, 500, 500, 90, "Rim")`,
+  ],
+  [
+    "rim width knob in the middle",
+    `root = Reply(t)\nt = Tool("T", "h", [c], [h], [], "Add")\n$rim = 24\nc = Circle(500, 500, 300, "#111", "#ccc", $rim)\nh = WidthHandle($rim, 500, 500, 0, "Rim")`,
+  ],
+  [
+    "knobs on top of each other",
+    `root = Reply(t)\nt = Tool("T", "h", [c], [h, k], [], "Add")\n$len = 200\n$a = 60\nc = Bar(500, 500, $a, $len, 20)\nh = LengthHandle($len, 500, 500, $a)\nk = AngleHandle($a, 500, 500, $len)`,
+  ],
+  [
+    "undeclared variable",
+    `root = Reply(cmp)\ncmp = Compare("C", "h", t, [a, b])\n${tool}\na = Option("A", {style: "dots"})\nb = Option("B", {size: 40})`,
+  ],
 ];
-for (const [name, program] of BAD) {
-  const caught = problems(program).length > 0;
-  console.log(`rejects ${name}`, caught ? "ok" : "FAIL: passed the check");
-  if (!caught) failed++;
-}
+for (const [name, program] of BAD)
+  check(`rejects ${name}`, problems(program).length ? [] : ["passed"]);
 const SOUND: [string, string][] = [
-  ["comments inside a list", `root = Reply(t)\nt = Tool("T", 'h (x', [\n  c, // the big disc (main\n  d\n], [k], [], "Add") # done\n$r = 200 // radius\nc = Circle(500, 500, $r, "#111")\nd = Circle(300, 300, 50, $r > 100\n  ? "#111111"\n  : "#ff0000")\nk = RadiusHandle($r, 500, 500)`],
+  [
+    "comments inside a list",
+    `root = Reply(t)\nt = Tool("T", 'h (x', [\n  c, // the big disc (main\n  d\n], [k], [], "Add") # done\n$r = 200 // radius\nc = Circle(500, 500, $r, "#111")\nd = Circle(300, 300, 50, $r > 100\n  ? "#111111"\n  : "#ff0000")\nk = RadiusHandle($r, 500, 500)`,
+  ],
   ["lists passed by name", LISTS],
-  ["a crescent cut from a circle", `root = Reply(t)\nt = Tool("Moon", "h", [moon], [k], [], "Add")\n$r = 200\nmoon = Cut([Circle(500, 500, $r, "#f4efd0")], [Circle(560, 470, $r * 0.9)])\nk = RadiusHandle($r, 500, 500, "Size")`],
-  ["shapes inside the Tool line", `root = Reply(t)\nt = Tool("Sun", "h", [Circle(500, 500, $r, "#111")], [RadiusHandle($r, 500, 500, "Size")], [], "Add")\n$r = 200`],
-  ["a statement over several lines", `root = Reply(t)\nt = Tool("T", "h", [leaf], [k], [], "Add")\n$pts = [[500, 200], [400, 400], [500, 700]]\nleaf = Mirror("vertical", 500, [\n  Shape($pts, false, true, "#111")\n])\nk = PointsHandle($pts, "Edge")`],
-  ["knobs gated by name", `root = Reply(t)\nt = Tool("T", "h", [a, b], [ck, sk], [], "Add")\n$s = "a"\n$r = 200\n$w = 200\na = Show($s == "a", [Circle(500, 500, $r, "#111")])\nb = Show($s == "b", [Circle(500, 500, $w, "#111")])\nk1 = RadiusHandle($r, 500, 500)\nk2 = RadiusHandle($w, 500, 500)\nck = Show($s == "a", [k1])\nsk = Show($s == "b", [k2])`],
-  ["a short hand tail", `root = Reply(t)\nt = Tool("T", "h", [hand], [k], [], "Add")\n$tail = 50\nhand = Bar(500, 500, 30, 300, 20, $tail)\nk = LengthHandle($tail, 500, 500, 210, "Tail")`],
+  [
+    "a crescent cut from a circle",
+    `root = Reply(t)\nt = Tool("Moon", "h", [moon], [k], [], "Add")\n$r = 200\nmoon = Cut([Circle(500, 500, $r, "#f4efd0")], [Circle(560, 470, $r * 0.9)])\nk = RadiusHandle($r, 500, 500, "Size")`,
+  ],
+  [
+    "shapes inside the Tool line",
+    `root = Reply(t)\nt = Tool("Sun", "h", [Circle(500, 500, $r, "#111")], [RadiusHandle($r, 500, 500, "Size")], [], "Add")\n$r = 200`,
+  ],
+  [
+    "a statement over several lines",
+    `root = Reply(t)\nt = Tool("T", "h", [leaf], [k], [], "Add")\n$pts = [[500, 200], [400, 400], [500, 700]]\nleaf = Mirror("vertical", 500, [\n  Shape($pts, false, true, "#111")\n])\nk = PointsHandle($pts, "Edge")`,
+  ],
+  [
+    "knobs gated by name",
+    `root = Reply(t)\nt = Tool("T", "h", [a, b], [ck, sk], [], "Add")\n$s = "a"\n$r = 200\n$w = 200\na = Show($s == "a", [Circle(500, 500, $r, "#111")])\nb = Show($s == "b", [Circle(500, 500, $w, "#111")])\nk1 = RadiusHandle($r, 500, 500)\nk2 = RadiusHandle($w, 500, 500)\nck = Show($s == "a", [k1])\nsk = Show($s == "b", [k2])`,
+  ],
+  [
+    "a short hand tail",
+    `root = Reply(t)\nt = Tool("T", "h", [hand], [k], [], "Add")\n$tail = 50\nhand = Bar(500, 500, 30, 300, 20, $tail)\nk = LengthHandle($tail, 500, 500, 210, "Tail")`,
+  ],
 ];
-for (const [name, program] of SOUND) {
-  const found = [...problems(program), ...problems(named(program))];
-  console.log(`accepts ${name}`, found.length ? `FAIL ${JSON.stringify(found)}` : "ok");
-  if (found.length) failed++;
-}
+for (const [name, program] of SOUND)
+  check(`accepts ${name}`, [...problems(program), ...problems(named(program))]);
 const good = `root = Reply(cmp)\ncmp = Compare("C", "h", t, [a, b])\n${tool}\na = Option("A", {style: "dots"})\nb = Option("B", {style: "bars"})`;
-const goodProblems = problems(good);
-console.log("accepts a sound Compare", goodProblems.length ? `FAIL ${JSON.stringify(goodProblems)}` : "ok");
-if (goodProblems.length) failed++;
+check("accepts a sound Compare", problems(good));
+for (const [name, from, to] of [
+  ["a comment", '$c = "#111"', '$c = "#111" // ink'],
+  ["single quotes", '$c = "#111"', "$c = '#111'"],
+])
+  check(
+    `sees identical options past ${name}`,
+    problems(BAD.find(([n]) => n === "identical options")![1].replace(from, to)).length
+      ? []
+      : ["passed"],
+  );
+check(
+  "sees a knob off the artboard through a function",
+  problems(
+    `root = Reply(t)
+t = Tool("T", "h", [c], [h], [], "Add")
+$o = 1200
+c = Circle(500, 500, $o)
+h = PointHandle(@Max([$o, 900]), $o, "Far")`,
+  ).some((x) => String(x).includes("off the artboard"))
+    ? []
+    : ["missed"],
+);
+
+// ---------- Drawing by hand ----------
 // What a person draws by hand is a tool like any other, alone or added to an open one.
 const DRAWINGS: Drawing[] = [
-  { kind: "rectangle", box: [200, 200, 300, 200] }, { kind: "ellipse", box: [200, 200, 300, 200] }, { kind: "line", from: [200, 200], to: [600, 700] }, { kind: "text", at: [500, 500] },
-  { kind: "pen", points: [[200, 200], [500, 100, 80, 0], [800, 600]], closed: true }, { kind: "pencil", points: [[200, 200], [500, 100], [800, 600]], closed: false },
+  { kind: "rectangle", box: [200, 200, 300, 200] },
+  { kind: "ellipse", box: [200, 200, 300, 200] },
+  { kind: "line", from: [200, 200], to: [600, 700] },
+  { kind: "text", at: [500, 500] },
+  {
+    kind: "pen",
+    points: [
+      [200, 200],
+      [500, 100, 80, 0],
+      [800, 600],
+    ],
+    closed: true,
+  },
+  {
+    kind: "pencil",
+    points: [
+      [200, 200],
+      [500, 100],
+      [800, 600],
+    ],
+    closed: false,
+  },
 ];
-const check = (name: string, found: unknown[]) => { console.log(name, found.length ? `FAIL ${JSON.stringify(found)}` : "ok"); if (found.length) failed++; };
 const add = (program: string, d: Drawing) => addToTool(program, d) ?? "could not be extended";
-const shapesOf = (program: string) => (((parser.parse(program) as unknown as Parsed).root?.props?.ui as Node | undefined)?.props?.shapes as unknown[] | undefined)?.length;
+const shapesOf = (program: string) =>
+  (uiOf(program)?.props.shapes as unknown[] | undefined)?.length;
 for (const d of DRAWINGS) {
   check(`draws a ${d.kind}`, problems(drawnTool(d)));
-  for (const t of SAMPLE_TOOLS) check(`adds a ${d.kind} to ${t.prompt}`, problems(add(add(t.program, d), d)).filter((x) => !String(x).includes("on top of each other")));
+  for (const t of SAMPLE_TOOLS)
+    check(
+      `adds a ${d.kind} to ${t.prompt}`,
+      problems(add(add(t.program, d), d)).filter(
+        (x) => !String(x).includes("on top of each other"),
+      ),
+    );
 }
 const sun = SAMPLE_TOOLS.find((t) => t.prompt === "A sunburst")!.program;
-check("removing the rays leaves the core's knob", JSON.stringify(liveControls(sun, [0])) === '{"handles":[false,false,true],"panel":[true]}' ? [] : [liveControls(sun, [0])]);
-const inline = named(`root = Reply(Tool("T", "h (a, b)", [Circle(500, 500, $r)], [RadiusHandle($r, 500, 500)], [], "Add"))\n$r = 200`);
-check("an inline tool can be extended", inline.includes("Reply(asked1)") ? problems(add(inline, DRAWINGS[0])) : [inline]);
-check("shapes written in place get names", shapesOf(inline) === 1 && /\[circle1\]/.test(inline) ? [] : [inline]);
-for (const t of SAMPLE_TOOLS) check(`naming leaves ${t.prompt} alone`, named(t.program) === t.program ? [] : [named(t.program)]);
-check("adding to named lists keeps what is there", shapesOf(add(LISTS, DRAWINGS[0])) === 3 ? [] : [add(LISTS, DRAWINGS[0])]);
-check("removing from named lists keeps the knob in use", JSON.stringify(liveControls(LISTS, [1])) === '{"handles":[true],"panel":[]}' ? [] : [liveControls(LISTS, [1])]);
-check("a removed part is not sent", shapesOf(withoutParts(LISTS, ["d"]).program) === 1 && withoutParts(LISTS, ["d"]).removed?.startsWith("d = ") && withoutParts(LISTS, []).program === LISTS ? [] : [withoutParts(LISTS, ["d"])]);
+check(
+  "removing the rays leaves the core's knob",
+  JSON.stringify(liveControls(sun, [0])) === '{"handles":[false,false,true],"panel":[true]}'
+    ? []
+    : [liveControls(sun, [0])],
+);
+const inline = named(
+  `root = Reply(Tool("T", "h (a, b)", [Circle(500, 500, $r)], [RadiusHandle($r, 500, 500)], [], "Add"))\n$r = 200`,
+);
+check(
+  "an inline tool can be extended",
+  inline.includes("Reply(asked1)") ? problems(add(inline, DRAWINGS[0])) : [inline],
+);
+check(
+  "shapes written in place get names",
+  shapesOf(inline) === 1 && /\[circle1\]/.test(inline) ? [] : [inline],
+);
+for (const t of SAMPLE_TOOLS)
+  check(
+    `naming leaves ${t.prompt} alone`,
+    named(t.program) === t.program ? [] : [named(t.program)],
+  );
+check(
+  "adding to named lists keeps what is there",
+  shapesOf(add(LISTS, DRAWINGS[0])) === 3 ? [] : [add(LISTS, DRAWINGS[0])],
+);
+check(
+  "removing from named lists keeps the knob in use",
+  JSON.stringify(liveControls(LISTS, [1])) === '{"handles":[true],"panel":[]}'
+    ? []
+    : [liveControls(LISTS, [1])],
+);
+check(
+  "a removed part is not sent",
+  shapesOf(withoutParts(LISTS, ["d"]).program) === 1 &&
+    withoutParts(LISTS, ["d"]).removed?.startsWith("d = ") &&
+    withoutParts(LISTS, []).program === LISTS
+    ? []
+    : [withoutParts(LISTS, ["d"])],
+);
 // A request over a hand-drawn step never loses the drawing: what the reply leaves out comes along, under the new art, at its values.
 for (const d of DRAWINGS) {
-  const kept = keepDrawn(sun, drawnTool(d), { [`$${(drawnTool(d).match(/\[(\w+)\]/) ?? [])[1]}_weight`]: 7 });
-  check(`keeps a ${d.kind} drawn by hand`, shapesOf(kept) === 3 && /\[(path|sketch|rectangle|ellipse|line|text)1, rays, core\]/.test(kept) && (d.kind === "text" || /_weight = 7$/m.test(kept)) ? problems(kept) : [kept]);
+  const kept = keepDrawn(sun, drawnTool(d), {
+    [`$${(drawnTool(d).match(/\[(\w+)\]/) ?? [])[1]}_weight`]: 7,
+  });
+  check(
+    `keeps a ${d.kind} drawn by hand`,
+    shapesOf(kept) === 3 &&
+      /\[(path|sketch|rectangle|ellipse|line|text)1, rays, core\]/.test(kept) &&
+      (d.kind === "text" || /_weight = 7$/m.test(kept))
+      ? problems(kept)
+      : [kept],
+  );
 }
-check("a drawing the reply kept is not doubled", keepDrawn(drawnTool(DRAWINGS[0]).replace('"Rectangle"', '"Red"'), drawnTool(DRAWINGS[0])) === drawnTool(DRAWINGS[0]).replace('"Rectangle"', '"Red"') ? [] : ["doubled"]);
+check(
+  "a drawing the reply kept is not doubled",
+  keepDrawn(drawnTool(DRAWINGS[0]).replace('"Rectangle"', '"Red"'), drawnTool(DRAWINGS[0])) ===
+    drawnTool(DRAWINGS[0]).replace('"Rectangle"', '"Red"')
+    ? []
+    : ["doubled"],
+);
 check("a part a tool made is not carried", keepDrawn(sun, LISTS) === sun ? [] : ["carried"]);
 // Who drew what is code's record: the reply can neither claim a part nor drop one.
 const drawn = drawnTool(DRAWINGS[0]);
-check("a drawing records itself as drawn by hand", JSON.stringify(handOf(drawn)) === '["rectangle1"]' ? [] : [handOf(drawn)]);
-const forged = sun.replace("[rays, core]", "[ellipse1, rays, core]") + '\n$ellipse1_r = 40\nellipse1 = Circle(500, 500, $ellipse1_r, "#000")\ndrawnByHand = ["ellipse1", "rays"]';
-check("a reply can't claim a part was drawn by hand", JSON.stringify(handOf(keepDrawn(forged, sun))) === "[]" && handOf(keepDrawn(forged, sun)).length === 0 ? [] : [keepDrawn(forged, sun)]);
+check(
+  "a drawing records itself as drawn by hand",
+  JSON.stringify(handOf(drawn)) === '["rectangle1"]' ? [] : [handOf(drawn)],
+);
+const forged =
+  sun.replace("[rays, core]", "[ellipse1, rays, core]") +
+  '\n$ellipse1_r = 40\nellipse1 = Circle(500, 500, $ellipse1_r, "#000")\ndrawnByHand = ["ellipse1", "rays"]';
+check(
+  "a reply can't claim a part was drawn by hand",
+  JSON.stringify(handOf(keepDrawn(forged, sun))) === "[]" &&
+    handOf(keepDrawn(forged, sun)).length === 0
+    ? []
+    : [keepDrawn(forged, sun)],
+);
 const renamedAway = keepDrawn(sun, drawn);
-check("a carried drawing stays on the record", JSON.stringify(handOf(renamedAway)) === '["rectangle1"]' && !problems(renamedAway).length ? [] : [renamedAway, problems(renamedAway)]);
-check("a model part named like a drawing is not carried", keepDrawn(sun, sun.replace("[rays, core]", "[ellipse1, rays, core]") + '\n$ellipse1_r = 40\nellipse1 = Circle(500, 500, $ellipse1_r, "#000")') === sun ? [] : ["carried"]);
-check("a ledger is only ever code's", JSON.stringify([handOf(withLedger(sun + '\ndrawnByHand = ["core"]', [])), handOf(withLedger(sun, ["core"])), withLedger(sun, []) === sun]) === '[[],["core"],true]' ? [] : ["ledger"]);
-check("a reply that isn't a tool keeps only the record's parts it still has", JSON.stringify(handOf(keepDrawn(sun + '\ndrawnByHand = ["rays"]', `root = Reply(x)\nx = Canvas(1000, 1000)`))) === "[]" ? [] : ["kept"]);
-// Governance: a knob that moves nothing is taken out by code, and nothing live is touched.
-// Zoom and detail: code works out which control belongs to which part.
-check("the sunburst's controls know their parts", JSON.stringify(controlParts(sun)) === '{"handles":[[0],[0],[0,1]],"panel":[[0,1]],"shows":[false]}' ? [] : [JSON.stringify(controlParts(sun))]);
-check("a switch that shows a part is known as one", controlParts(`root = Reply(t)\nt = Tool("Sun", "", [disc, face], [], [tint, faceOn], "Add")\n$face = "on"\n$c = "#fc0"\ndisc = Circle(500, 500, 200, $c)\nface = Show($face == "on", [Circle(500, 500, 30, $c)])\ntint = Swatches($c, ["#fc0"], "Colour")\nfaceOn = SegmentedControl($face, [{value: "on", label: "Face"}, {value: "off", label: "Plain"}])`)?.shows.join() === "false,true" ? [] : ["not known"]);
+check(
+  "a carried drawing stays on the record",
+  JSON.stringify(handOf(renamedAway)) === '["rectangle1"]' && !problems(renamedAway).length
+    ? []
+    : [renamedAway, problems(renamedAway)],
+);
+check(
+  "a model part named like a drawing is not carried",
+  keepDrawn(
+    sun,
+    sun.replace("[rays, core]", "[ellipse1, rays, core]") +
+      '\n$ellipse1_r = 40\nellipse1 = Circle(500, 500, $ellipse1_r, "#000")',
+  ) === sun
+    ? []
+    : ["carried"],
+);
+check(
+  "a ledger is only ever code's",
+  JSON.stringify([
+    handOf(withLedger(sun + '\ndrawnByHand = ["core"]', [])),
+    handOf(withLedger(sun, ["core"])),
+    withLedger(sun, []) === sun,
+  ]) === '[[],["core"],true]'
+    ? []
+    : ["ledger"],
+);
+check(
+  "a reply that isn't a tool keeps only the record's parts it still has",
+  JSON.stringify(
+    handOf(keepDrawn(sun + '\ndrawnByHand = ["rays"]', `root = Reply(x)\nx = Canvas(1000, 1000)`)),
+  ) === "[]"
+    ? []
+    : ["kept"],
+);
+
+// ---------- Which control belongs to which part ----------
+check(
+  "the sunburst's controls know their parts",
+  JSON.stringify(controlParts(sun)) ===
+    '{"handles":[[0],[0],[0,1]],"panel":[[0,1]],"shows":[false]}'
+    ? []
+    : [JSON.stringify(controlParts(sun))],
+);
+check(
+  "a switch that shows a part is known as one",
+  controlParts(
+    `root = Reply(t)\nt = Tool("Sun", "", [disc, face], [], [tint, faceOn], "Add")\n$face = "on"\n$c = "#fc0"\ndisc = Circle(500, 500, 200, $c)\nface = Show($face == "on", [Circle(500, 500, 30, $c)])\ntint = Swatches($c, ["#fc0"], "Colour")\nfaceOn = SegmentedControl($face, [{value: "on", label: "Face"}, {value: "off", label: "Plain"}])`,
+  )?.shows.join() === "false,true"
+    ? []
+    : ["not known"],
+);
 {
   const leaf = controlParts(SAMPLE_TOOLS.find((t) => /leaf/i.test(t.prompt))!.program)!;
-  for (const part of [0, 1]) check(`leaf part ${part} has a knob and a colour`, leaf.handles.some((c) => c.includes(part)) && leaf.panel.some((c) => c.length === 1 && c[0] === part) ? [] : [JSON.stringify(leaf)]);
+  for (const part of [0, 1])
+    check(
+      `leaf part ${part} has a knob and a colour`,
+      leaf.handles.some((c) => c.includes(part)) &&
+        leaf.panel.some((c) => c.length === 1 && c[0] === part)
+        ? []
+        : [JSON.stringify(leaf)],
+    );
 }
-// What the model assumed: only what code can check stands, and what the person has dealt with does not come back.
-for (const t of SAMPLE_TOOLS.filter((t) => t.program.includes("Assumed("))) check(`assumptions stand in ${t.prompt}`, assumptions(t.program).length === t.program.match(/Assumed\(/g)!.length && withSoundAssumptions(t.program) === t.program ? [] : [assumptions(t.program)]);
-const gear = (assumed: string, teeth = 12) => `root = Reply(t)\nt = Tool("Gear", "h", [body, hole], [count, bore], [tint], "Add", ${assumed})\n$n = ${teeth}\n$bore = 60\n$c = "#444"\n$loose = 4\nbody = Radial($n, 500, 500, [Rect(480, 200, 40, 80, 0, $c)])\nhole = Circle(500, 500, $bore, "#fff")\ncount = CountHandle($n, 500, 500, 340, 6, 24, "Teeth")\nbore = RadiusHandle($bore, 500, 500, "Hole")\ntint = Swatches($c, ["#444"], "Colour")`;
-const standing = (program: string) => assumptions(program).map((a) => a.says).join("|");
-check("an assumption knows its control and its part", JSON.stringify(assumptions(gear('[Assumed("12 teeth", $n), Assumed("Dark grey", $c)]')).map((a) => [a.handles, a.panel, a.parts, a.value])) === '[[[0],[],[0],12],[[],[0],[0],"#444"]]' ? [] : [assumptions(gear('[Assumed("12 teeth", $n), Assumed("Dark grey", $c)]'))]);
-for (const [name, assumed] of [["a value no control changes", '[Assumed("Loose", $loose)]'], ["a plain value", '[Assumed("12 teeth", 12)]'], ["an undeclared value", '[Assumed("Big", $size)]'], ["a number that is not what it draws", '[Assumed("16 teeth", $n)]'], ["something else", '[$n, "words"]'], ["an empty one", '[Assumed("", $n)]'], ["a bare value", "$n"], ["a shape", "body"], ["shapes", "[body, hole]"]]) {
+
+// ---------- Assumptions: only what code can check stands, and what the person has dealt with does not come back ----------
+for (const t of SAMPLE_TOOLS.filter((t) => t.program.includes("Assumed(")))
+  check(
+    `assumptions stand in ${t.prompt}`,
+    assumptions(t.program).length === t.program.match(/Assumed\(/g)!.length &&
+      withSoundAssumptions(t.program) === t.program
+      ? []
+      : [assumptions(t.program)],
+  );
+const gear = (assumed: string, teeth = 12) =>
+  `root = Reply(t)\nt = Tool("Gear", "h", [body, hole], [count, bore], [tint], "Add", ${assumed})\n$n = ${teeth}\n$bore = 60\n$c = "#444"\n$loose = 4\nbody = Radial($n, 500, 500, [Rect(480, 200, 40, 80, 0, $c)])\nhole = Circle(500, 500, $bore, "#fff")\ncount = CountHandle($n, 500, 500, 340, 6, 24, "Teeth")\nbore = RadiusHandle($bore, 500, 500, "Hole")\ntint = Swatches($c, ["#444"], "Colour")`;
+const standing = (program: string) =>
+  assumptions(program)
+    .map((a) => a.says)
+    .join("|");
+check(
+  "an assumption knows its control and its part",
+  JSON.stringify(
+    assumptions(gear('[Assumed("12 teeth", $n), Assumed("Dark grey", $c)]')).map((a) => [
+      a.handles,
+      a.panel,
+      a.parts,
+      a.value,
+    ]),
+  ) === '[[[0],[],[0],12],[[],[0],[0],"#444"]]'
+    ? []
+    : [assumptions(gear('[Assumed("12 teeth", $n), Assumed("Dark grey", $c)]'))],
+);
+for (const [name, assumed] of [
+  ["a value no control changes", '[Assumed("Loose", $loose)]'],
+  ["a plain value", '[Assumed("12 teeth", 12)]'],
+  ["an undeclared value", '[Assumed("Big", $size)]'],
+  ["a number that is not what it draws", '[Assumed("16 teeth", $n)]'],
+  ["something else", '[$n, "words"]'],
+  ["an empty one", '[Assumed("", $n)]'],
+  ["a bare value", "$n"],
+  ["a shape", "body"],
+  ["shapes", "[body, hole]"],
+]) {
   const left = withSoundAssumptions(gear(assumed));
-  check(`${name} is not an assumption`, standing(left) === "" && !/Assumed\(/.test(left) ? problems(left).filter((x) => !/orphaned/.test(String(x))) : [left]);
+  check(
+    `${name} is not an assumption`,
+    standing(left) === "" && !/Assumed\(/.test(left)
+      ? problems(left).filter((x) => !/orphaned/.test(String(x)))
+      : [left],
+  );
 }
-check("at most three, each value once", standing(gear('[Assumed("12 teeth", $n), Assumed("Many teeth", $n), Assumed("Dark", $c), Assumed("Small hole", $bore)]')) === "12 teeth|Dark|Small hole" ? [] : ["more"]);
-for (const [request, want] of [["a dark gear with 12 teeth", ""], ["a gear, 12 Teeth!", "Dark"], ["12 gears", "12 teeth|Dark"], ["a 12-tooth gear", "Dark"], ["a gear", "12 teeth|Dark"]]) {
-  const left = standing(withSoundAssumptions(gear('[Assumed("12 teeth", $n), Assumed("Dark", $c)]'), undefined, request));
+check(
+  "at most three, each value once",
+  standing(
+    gear(
+      '[Assumed("12 teeth", $n), Assumed("Many teeth", $n), Assumed("Dark", $c), Assumed("Small hole", $bore)]',
+    ),
+  ) === "12 teeth|Dark|Small hole"
+    ? []
+    : ["more"],
+);
+for (const [request, want] of [
+  ["a dark gear with 12 teeth", ""],
+  ["a gear, 12 Teeth!", "Dark"],
+  ["12 gears", "12 teeth|Dark"],
+  ["a 12-tooth gear", "Dark"],
+  ["a gear", "12 teeth|Dark"],
+]) {
+  const left = standing(
+    withSoundAssumptions(
+      gear('[Assumed("12 teeth", $n), Assumed("Dark", $c)]'),
+      undefined,
+      request,
+    ),
+  );
   check(`what "${request}" asked for is not assumed`, left === want ? [] : [left]);
 }
-check("a named assumption leaves with its statement", /dull/.test(withSoundAssumptions(gear("[a, dull]") + '\na = Assumed("12 teeth", $n)\ndull = Assumed("Loose", $loose)')) ? ["left behind"] : []);
+check(
+  "a named assumption leaves with its statement",
+  /dull/.test(
+    withSoundAssumptions(
+      gear("[a, dull]") + '\na = Assumed("12 teeth", $n)\ndull = Assumed("Loose", $loose)',
+    ),
+  )
+    ? ["left behind"]
+    : [],
+);
 {
-  const both = '[Assumed("12 teeth", $n), Assumed("Dark", $c)]', before = { program: gear(both), state: {} as Record<string, unknown> };
-  check("an assumption outlives a change to something else", standing(withSoundAssumptions(gear(both), before)) === "12 teeth|Dark" ? [] : ["lost"]);
-  check("one they asked to change does not come back", standing(withSoundAssumptions(gear(both.replace("12", "16"), 16), before)) === "Dark" ? [] : ["back"]);
-  check("one they changed by hand does not come back", standing(withSoundAssumptions(gear(both), { ...before, state: { $n: { value: 18 } } })) === "Dark" ? [] : ["back"]);
-  check("a value they already had is not newly assumed", standing(withSoundAssumptions(gear(both), { program: gear("[]"), state: {} })) === "" ? [] : ["new"]);
-  check("a part taken out takes its assumptions along", !/Assumed\(/.test(withoutParts(gear(both), ["body"]).program) ? [] : [withoutParts(gear(both), ["body"])]);
-  check("drawing into a tool keeps them", standing(add(gear(both), DRAWINGS[0])) === "12 teeth|Dark" ? [] : ["lost"]);
+  const both = '[Assumed("12 teeth", $n), Assumed("Dark", $c)]',
+    before = { program: gear(both), state: {} as Record<string, unknown> };
+  check(
+    "an assumption outlives a change to something else",
+    standing(withSoundAssumptions(gear(both), before)) === "12 teeth|Dark" ? [] : ["lost"],
+  );
+  check(
+    "one they asked to change does not come back",
+    standing(withSoundAssumptions(gear(both.replace("12", "16"), 16), before)) === "Dark"
+      ? []
+      : ["back"],
+  );
+  check(
+    "one they changed by hand does not come back",
+    standing(withSoundAssumptions(gear(both), { ...before, state: { $n: { value: 18 } } })) ===
+      "Dark"
+      ? []
+      : ["back"],
+  );
+  check(
+    "a value they already had is not newly assumed",
+    standing(withSoundAssumptions(gear(both), { program: gear("[]"), state: {} })) === ""
+      ? []
+      : ["new"],
+  );
+  check(
+    "a part taken out takes its assumptions along",
+    !/Assumed\(/.test(withoutParts(gear(both), ["body"]).program)
+      ? []
+      : [withoutParts(gear(both), ["body"])],
+  );
+  check(
+    "drawing into a tool keeps them",
+    standing(add(gear(both), DRAWINGS[0])) === "12 teeth|Dark" ? [] : ["lost"],
+  );
   const choose = `root = Reply(cmp)\ncmp = Compare("C", "h", t, [a, b])\n${gear(both).split("\n").slice(1).join("\n")}\na = Option("A", {n: 8})\nb = Option("B", {n: 20})`;
-  check("what an option sets is not assumed", standing(choose) === "Dark" ? [] : [standing(choose)]);
-  const inline = choose.replace("[a, b]", '[Option("A", {"n": 8}), Option("B", {"n": 20})]').split("\n").slice(0, -2).join("\n");
-  check("nor when the options are written in place", standing(inline) === "Dark" ? [] : [standing(inline)]);
-  check("a list used elsewhere stays", /\nkept = /.test(withSoundAssumptions(gear("kept") + "\nkept = [$loose]\nuser = @Sum(kept)")) ? [] : ["gone"]);
+  check(
+    "what an option sets is not assumed",
+    standing(choose) === "Dark" ? [] : [standing(choose)],
+  );
+  const inline = choose
+    .replace("[a, b]", '[Option("A", {"n": 8}), Option("B", {"n": 20})]')
+    .split("\n")
+    .slice(0, -2)
+    .join("\n");
+  check(
+    "nor when the options are written in place",
+    standing(inline) === "Dark" ? [] : [standing(inline)],
+  );
+  check(
+    "a list used elsewhere stays",
+    /\nkept = /.test(withSoundAssumptions(gear("kept") + "\nkept = [$loose]\nuser = @Sum(kept)"))
+      ? []
+      : ["gone"],
+  );
 }
-for (const t of SAMPLE_TOOLS) check(`nothing dead in ${t.prompt}`, withoutDeadControls(t.program).dropped);
-const deadKnob = sun.replace(/\[howMany, reach, coreSize\]/, "[howMany, reach, coreSize, spin]") + '\nspin = AngleHandle($spin, 500, 500, 200, "Spin")\n$spin = 0';
-check("a knob that moves nothing is removed", JSON.stringify(withoutDeadControls(deadKnob).dropped) === '["Spin"]' && !/coreSize, spin/.test(withoutDeadControls(deadKnob).program) ? problems(withoutDeadControls(deadKnob).program).filter((f) => !/orphaned/.test(String(f))) : [withoutDeadControls(deadKnob)]);
-// From a real reply: the eye knob wrote to plain numbers, and the hint told the person to drag it.
+
+// ---------- Knobs that move nothing ----------
+for (const t of SAMPLE_TOOLS)
+  check(`nothing dead in ${t.prompt}`, withoutDeadControls(t.program).dropped);
+const deadKnob =
+  sun.replace(/\[howMany, reach, coreSize\]/, "[howMany, reach, coreSize, spin]") +
+  '\nspin = AngleHandle($spin, 500, 500, 200, "Spin")\n$spin = 0';
+check(
+  "a knob that moves nothing is removed",
+  JSON.stringify(withoutDeadControls(deadKnob).dropped) === '["Spin"]' &&
+    !/coreSize, spin/.test(withoutDeadControls(deadKnob).program)
+    ? problems(withoutDeadControls(deadKnob).program).filter((f) => !/orphaned/.test(String(f)))
+    : [withoutDeadControls(deadKnob)],
+);
+// The eye knob writes to plain numbers, and the hint tells the person to drag it.
 const cat = `root = Reply(t)\nt = Tool("Cat", "Drag the head, and the eyes to move them.", [head, eyes], [size, eye], [fur], "Add")\n$r = 280\n$s = 110\n$fur = "#e8a35a"\nhead = Circle(500, 520, $r, $fur)\neyes = Mirror("vertical", 500, [Circle(500 - $s, 500, 40, "#222")])\nsize = RadiusHandle($r, 500, 520, "Head")\neye = PointHandle(380, 500, "Eye")\nfur = Swatches($fur, ["#e8a35a", "#b0b0b0"], "Fur")`;
 const mended = withoutDeadControls(cat);
-check("a knob tied to plain numbers is removed, and the hint stops naming it", JSON.stringify(mended.dropped) === '["Eye"]' && mended.program.includes('"You can shape: Head."') && !/PointHandle/.test(mended.program) ? problems(mended.program) : [mended]);
+check(
+  "a knob tied to plain numbers is removed, and the hint stops naming it",
+  JSON.stringify(mended.dropped) === '["Eye"]' &&
+    mended.program.includes('"You can shape: Head."') &&
+    !/PointHandle/.test(mended.program)
+    ? problems(mended.program)
+    : [mended],
+);
 const rail = cat.replace("PointHandle(380, 500,", "PointHandle($s, 500 - $r * 0.4,");
-check("a knob that runs along a line is live", withoutDeadControls(rail).program === rail ? problems(rail).filter((x) => !String(x).includes("off the artboard")) : [withoutDeadControls(rail).dropped]);
+check(
+  "a knob that runs along a line is live",
+  withoutDeadControls(rail).program === rail
+    ? problems(rail).filter((x) => !String(x).includes("off the artboard"))
+    : [withoutDeadControls(rail).dropped],
+);
 const clock = `root = Reply(t)\nt = Tool("T", "h", [a, b], [], [now], "Add")\n$h = 1\n$m = 2\n$s = 3\na = Bar(500, 500, $h, 200, 20)\nb = Bar(500, 500, $m, 300, 10)\nnow = FollowTime($h, $m, $s, "Now")`;
-check("removing the hour hand keeps the clock switch", liveControls(clock, [0])?.panel[0] === true ? [] : ["switch gone"]);
-check("a knob behind a style switch is live", withoutDeadControls(clock).dropped.length === 0 && withoutDeadControls(SAMPLE_TOOLS.find((t) => /Show\(/.test(t.program))?.program ?? clock).dropped.length === 0 ? [] : ["dropped"]);
+check(
+  "removing the hour hand keeps the clock switch",
+  liveControls(clock, [0])?.panel[0] === true ? [] : ["switch gone"],
+);
+check(
+  "a knob behind a style switch is live",
+  withoutDeadControls(clock).dropped.length === 0 &&
+    withoutDeadControls(SAMPLE_TOOLS.find((t) => /Show\(/.test(t.program))?.program ?? clock)
+      .dropped.length === 0
+    ? []
+    : ["dropped"],
+);
+
+// ---------- Geometry ----------
 const moved = { x: 40, y: -10, scale: 1.5, rotate: 30, cx: 300, cy: 400 };
-const [ax, ay] = placePoint(moved, 700, 100), [bx, by] = placePoint(repivot(moved, 620, 80), 700, 100);
+const [ax, ay] = placePoint(moved, 700, 100),
+  [bx, by] = placePoint(repivot(moved, 620, 80), 700, 100);
 check("a new pivot moves nothing", Math.hypot(ax - bx, ay - by) < 1e-6 ? [] : [[ax, ay, bx, by]]);
-check("a straight stroke keeps two points", simplify([[0, 0], [5, 0.2], [10, 0]], 1).length === 2 ? [] : ["kept more"]);
-const arch: Pt[] = [[200, 500, 100, -300], [800, 500, 100, 300]], split = insertPoint(arch, 0, { closed: false, smooth: false });
+check(
+  "a straight stroke keeps two points",
+  simplify(
+    [
+      [0, 0],
+      [5, 0.2],
+      [10, 0],
+    ],
+    1,
+  ).length === 2
+    ? []
+    : ["kept more"],
+);
+const arch: Pt[] = [
+    [200, 500, 100, -300],
+    [800, 500, 100, 300],
+  ],
+  split = insertPoint(arch, 0, { closed: false, smooth: false });
 // The cubic through the arch at t = 0.25 must still be on the split curve, halfway along its first half.
-const cubic = (p: number[], t: number) => [0, 1].map((k) => (1 - t) ** 3 * p[k] + 3 * (1 - t) ** 2 * t * p[k + 2] + 3 * (1 - t) * t ** 2 * p[k + 4] + t ** 3 * p[k + 6]);
-const curves = (d: string) => { const n = d.match(/-?[\d.]+/g)!.map(Number); return Array.from({ length: (n.length - 2) / 6 }, (_, i) => n.slice(i * 6, i * 6 + 8)); };
-const [whole] = curves(shapePath(arch, false, false)), [half, rest] = curves(shapePath(split, false, false));
-check("a point added to a curve keeps the curve", [[cubic(whole, 0.25), cubic(half, 0.5)], [cubic(whole, 0.75), cubic(rest, 0.5)]].filter(([a, b]) => Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.5));
-const trace = (corners: Pt[]) => corners.slice(1).flatMap((b, i) => Array.from({ length: 30 }, (_, n) => [corners[i][0] + ((b[0] - corners[i][0]) * n) / 30, corners[i][1] + ((b[1] - corners[i][1]) * n) / 30]));
-const stroke = trace([[200, 500], [800, 500], [800, 600], [200, 600], [200, 505]]), corners = markCorners(stroke, simplify(stroke, 4), 14, true).slice(0, -1);
-const reach = curves(shapePath(corners, true, true)).flatMap((c) => [0.25, 0.5, 0.75].map((t) => cubic(c, t)));
-check("a pencilled box stays a box", reach.filter(([x, y]) => x < 194 || x > 806 || y < 494 || y > 606));
-check("a pen path knows its closing side", pathLines(drawnTool(DRAWINGS[4]), "$path1_pts")[0]?.kind.closed ? [] : [drawnTool(DRAWINGS[4])]);
-const styled = pathLines(`a = Show($s == "soft", [Shape($p, false, true)])\nsharp = Shape(@Concat($p, [[9, 9], [0, 9]]), true, false)\nb = Show($s == "sharp", [sharp])`, "$p");
-check("a path knows its style and the fixed points after it", JSON.stringify(styled.map((l) => [l.gate?.value, l.kind.smooth, l.after.length])) === '[["soft",true,0],["sharp",false,2]]' ? [] : styled);
-const blob: Pt[] = [[500, 200], [800, 500], [500, 800], [200, 500]], outline = (p: Pt[]) => curves(shapePath(p, true, true));
-check("a point added to a smooth shape keeps its outline", [cubic(outline(blob)[0], 0.25)].filter(([x, y]) => { const [a, b] = cubic(outline(insertPoint(blob, 0, { closed: true, smooth: true }))[0], 0.5); return Math.hypot(a - x, b - y) > 0.5; }));
-// The Inside page: every component is shown, and every example on it works.
-const uncovered = (components: object, ...shown: object[]) => Object.keys(components).filter((c) => !shown.some((s) => c in s));
-check("Inside shows every Jig component", uncovered(spec.components, STUDIO_DEMOS, STUDIO_NOTES, { Draw: 1 }));
-check("Inside shows every OpenUI component", uncovered(openuiSpec.components, OPENUI_DEMOS, OPENUI_NOTES));
-for (const [name, program] of Object.entries(STUDIO_DEMOS)) check(`Inside: ${name} works`, program.includes(`${name}(`) ? problems(program) : ["does not use it"]);
-const openuiParser = createParser(openuiSpec.schema as never, openuiSpec.root);
+const cubic = (p: number[], t: number) =>
+  [0, 1].map(
+    (k) =>
+      (1 - t) ** 3 * p[k] +
+      3 * (1 - t) ** 2 * t * p[k + 2] +
+      3 * (1 - t) * t ** 2 * p[k + 4] +
+      t ** 3 * p[k + 6],
+  );
+const curves = (d: string) => {
+  const n = d.match(/-?[\d.]+/g)!.map(Number);
+  return Array.from({ length: (n.length - 2) / 6 }, (_, i) => n.slice(i * 6, i * 6 + 8));
+};
+const [whole] = curves(shapePath(arch, false, false)),
+  [half, rest] = curves(shapePath(split, false, false));
+check(
+  "a point added to a curve keeps the curve",
+  [
+    [cubic(whole, 0.25), cubic(half, 0.5)],
+    [cubic(whole, 0.75), cubic(rest, 0.5)],
+  ].filter(([a, b]) => Math.hypot(a[0] - b[0], a[1] - b[1]) > 0.5),
+);
+const trace = (corners: Pt[]) =>
+  corners
+    .slice(1)
+    .flatMap((b, i) =>
+      Array.from({ length: 30 }, (_, n) => [
+        corners[i][0] + ((b[0] - corners[i][0]) * n) / 30,
+        corners[i][1] + ((b[1] - corners[i][1]) * n) / 30,
+      ]),
+    );
+const stroke = trace([
+    [200, 500],
+    [800, 500],
+    [800, 600],
+    [200, 600],
+    [200, 505],
+  ]),
+  corners = markCorners(stroke, simplify(stroke, 4), 14, true).slice(0, -1);
+const reach = curves(shapePath(corners, true, true)).flatMap((c) =>
+  [0.25, 0.5, 0.75].map((t) => cubic(c, t)),
+);
+check(
+  "a pencilled box stays a box",
+  reach.filter(([x, y]) => x < 194 || x > 806 || y < 494 || y > 606),
+);
+check(
+  "a pen path knows its closing side",
+  pathLines(drawnTool(DRAWINGS[4]), "$path1_pts")[0]?.kind.closed ? [] : [drawnTool(DRAWINGS[4])],
+);
+const styled = pathLines(
+  `a = Show($s == "soft", [Shape($p, false, true)])\nsharp = Shape(@Concat($p, [[9, 9], [0, 9]]), true, false)\nb = Show($s == "sharp", [sharp])`,
+  "$p",
+);
+check(
+  "a path knows its style and the fixed points after it",
+  JSON.stringify(styled.map((l) => [l.gate?.value, l.kind.smooth, l.after.length])) ===
+    '[["soft",true,0],["sharp",false,2]]'
+    ? []
+    : styled,
+);
+const blob: Pt[] = [
+    [500, 200],
+    [800, 500],
+    [500, 800],
+    [200, 500],
+  ],
+  outline = (p: Pt[]) => curves(shapePath(p, true, true));
+check(
+  "a point added to a smooth shape keeps its outline",
+  [cubic(outline(blob)[0], 0.25)].filter(([x, y]) => {
+    const [a, b] = cubic(outline(insertPoint(blob, 0, { closed: true, smooth: true }))[0], 0.5);
+    return Math.hypot(a - x, b - y) > 0.5;
+  }),
+);
+
+// ---------- The Inside page ----------
+const uncovered = (components: object, ...shown: object[]) =>
+  Object.keys(components).filter((c) => !shown.some((s) => c in s));
+check(
+  "Inside shows every Jig component",
+  uncovered(spec.components, STUDIO_DEMOS, STUDIO_NOTES, { Draw: 1 }),
+);
+check(
+  "Inside shows every OpenUI component",
+  uncovered(openuiSpec.components, OPENUI_DEMOS, OPENUI_NOTES),
+);
+for (const [name, program] of Object.entries(STUDIO_DEMOS))
+  check(
+    `Inside: ${name} works`,
+    program.includes(`${name}(`) ? problems(program) : ["does not use it"],
+  );
+const openuiParser = createParser(openuiSpec.schema, openuiSpec.root);
 for (const [name, program] of Object.entries(OPENUI_DEMOS)) {
-  const { root, meta } = openuiParser.parse(program) as unknown as Parsed;
-  check(`Inside: OpenUI ${name} works`, !root || !program.includes(`${name}(`) ? ["does not use it"] : [...(meta.errors ?? []), ...(meta.unresolved ?? []), ...(meta.orphaned ?? [])]);
+  const { root, meta } = openuiParser.parse(program);
+  check(
+    `Inside: OpenUI ${name} works`,
+    !root || !program.includes(`${name}(`)
+      ? ["does not use it"]
+      : [...meta.errors, ...meta.unresolved, ...meta.orphaned],
+  );
 }
+
+// ---------- One part per reply: the examples teach it, so they keep to it ----------
 const { promptOptions, ...library } = spec;
-// The loop: one part per reply, each its own layer. The examples teach it, so they keep to it.
-check("one part at a time is the rule", promptOptions.additionalRules.some((r) => r.startsWith("ONE PART AT A TIME")) ? [] : ["the rule is gone"]);
-check("the examples make one part each", promptOptions.examples.filter((e) => uiOf(e) === "Tool" && partsOf(e).length !== 1));
-const offeredIn = (parts: string, ...ideas: string[]) => offeredParts(`root = Reply(t)\nt = Tool("T", "h", [${parts}], [], [], "Add")\n${parts.split(", ").map((p) => `${p} = Circle(1, 1, 1)`).join("\n")}`, ideas).join();
-check("a part offered as next is not made already", ([["head, ears", "ears", "two pointed ears on top", "a tail"], ["hourHand, minuteHand, hub", "", "the red second hand with its disc"], ["head, eyes, nose", "eyes,nose", "eyes and a nose"], ["tower, stripe", "", "a door at the base", "a lamp on the stripe"], ["ears, head", "", "two ears"], ["scoop, cone", "", "a second cone"], ["head, leftEar, rightEar", "leftEar,rightEar", "two pointed ears"], ["pot, spout", "spout", "a spout pouring tea"], ["trunk, leaf", "leaf", "some leaves"]] as const).filter(([parts, want, ...ideas]) => offeredIn(parts, ...ideas) !== want));
-check("an example moves on to the next part", promptOptions.examples.some((e) => /^root = Reply\([^\n]*"next"\)$/m.test(e)) ? [] : ["none does"]);
+check(
+  "one part at a time is the rule",
+  promptOptions.additionalRules.some((r) => r.startsWith("ONE PART AT A TIME"))
+    ? []
+    : ["the rule is gone"],
+);
+check(
+  "the examples make one part each",
+  promptOptions.examples.filter((e) => uiOf(e)?.typeName === "Tool" && partsOf(e).length !== 1),
+);
+const offeredIn = (parts: string, ...ideas: string[]) =>
+  offeredParts(
+    `root = Reply(t)\nt = Tool("T", "h", [${parts}], [], [], "Add")\n${parts
+      .split(", ")
+      .map((p) => `${p} = Circle(1, 1, 1)`)
+      .join("\n")}`,
+    ideas,
+  ).join();
+check(
+  "a part offered as next is not made already",
+  (
+    [
+      ["head, ears", "ears", "two pointed ears on top", "a tail"],
+      ["hourHand, minuteHand, hub", "", "the red second hand with its disc"],
+      ["head, eyes, nose", "eyes,nose", "eyes and a nose"],
+      ["tower, stripe", "", "a door at the base", "a lamp on the stripe"],
+      ["ears, head", "", "two ears"],
+      ["scoop, cone", "", "a second cone"],
+      ["head, leftEar, rightEar", "leftEar,rightEar", "two pointed ears"],
+      ["pot, spout", "spout", "a spout pouring tea"],
+      ["trunk, leaf", "leaf", "some leaves"],
+    ] as const
+  ).filter(([parts, want, ...ideas]) => offeredIn(parts, ...ideas) !== want),
+);
+check(
+  "an example moves on to the next part",
+  promptOptions.examples.some((e) => /^root = Reply\([^\n]*"next"\)$/m.test(e))
+    ? []
+    : ["none does"],
+);
 check("the examples work", promptOptions.examples.flatMap(problems));
-const open = { request: "x", openTool: { title: "Tower", parts: ["tower"] }, steps: [] }, read = (noul: number, movedOn: boolean) => offerFor(open, { answers: { edit: { noul } } }, movedOn)?.kind;
-check("the other reading is offered only when it differs", JSON.stringify([read(0.9, false), read(0.1, false), read(0.9, true), read(0.1, true)]) === '[null,"new","open",null]' ? [] : [read(0.9, false), read(0.1, false), read(0.9, true), read(0.1, true)]);
-const prompt = generateSystemPrompt({ cloud: true, library, promptOptions } as never);
-console.log("system prompt chars:", prompt.length);
+const open = { request: "x", openTool: { title: "Tower", parts: ["tower"] }, steps: [] },
+  read = (noul: number, movedOn: boolean) =>
+    offerFor(open, { answers: { edit: { noul } } }, movedOn)?.kind;
+check(
+  "the other reading is offered only when it differs",
+  JSON.stringify([read(0.9, false), read(0.1, false), read(0.9, true), read(0.1, true)]) ===
+    '[null,"new","open",null]'
+    ? []
+    : [read(0.9, false), read(0.1, false), read(0.9, true), read(0.1, true)],
+);
+
+const { length } = generateSystemPrompt({ cloud: true, library, promptOptions });
+console.log(
+  `${passed} checks passed${failed ? `, ${failed} failed` : ""}. The system prompt is ${length} characters.`,
+);
 process.exit(failed ? 1 : 0);

@@ -1,4 +1,4 @@
-import { generateSystemPrompt } from "@openuidev/lang-core";
+import { generateSystemPrompt, type LibrarySpec } from "@openuidev/lang-core";
 import type { Metadata } from "next";
 
 import openuiSpec from "@/generated/spec.json";
@@ -15,9 +15,11 @@ export const metadata: Metadata = {
   description: "The components Jig is built from, running live, and how a request becomes a tool.",
 };
 
-type Spec = { components: Record<string, { signature: string; description: string }>; componentGroups: { name: string; components: string[] }[]; functions: Record<string, { signature: string; description: string }> };
-const catalog = ({ components, componentGroups, functions }: Spec): Catalog => ({
-  groups: componentGroups.map((g) => ({ name: g.name, components: g.components.map((name) => ({ name, ...components[name] })) })),
+const catalog = ({ components, componentGroups = [], functions = {} }: LibrarySpec): Catalog => ({
+  groups: componentGroups.map((g) => ({
+    name: g.name,
+    components: g.components.map((name) => ({ name, ...components[name] })),
+  })),
   functions: Object.entries(functions).map(([name, f]) => ({ name, ...f })),
 });
 
@@ -25,11 +27,11 @@ export default function InsidePage() {
   const { promptOptions, ...library } = studioSpec;
   return (
     <Inside
-      studio={catalog(studioSpec as unknown as Spec)}
-      openui={catalog(openuiSpec as unknown as Spec)}
+      studio={catalog(studioSpec)}
+      openui={catalog(openuiSpec)}
       rules={promptOptions.additionalRules}
       // The same call /api/studio makes, so this is word for word what the model is sent.
-      prompt={generateSystemPrompt({ cloud: true, library, promptOptions } as never)}
+      prompt={generateSystemPrompt({ cloud: true, library, promptOptions })}
       model={STUDIO_MODEL === "anthropic/claude-sonnet-5.5" ? "Claude Sonnet 5.5" : STUDIO_MODEL}
     />
   );
