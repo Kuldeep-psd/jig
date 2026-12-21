@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 // Talking to Jig. It listens until the person says they are done: a pause is them thinking, not the end.
-// The browser's own speech recognition shows the words as they are said. Where the server has a speech model,
-// the same microphone is recorded too, and what that model hears is what gets sent.
+// Where the server has a speech model, the microphone is recorded and what that model hears is what gets sent.
+// Otherwise the browser's own speech recognition does it, and shows the words as they are said.
 type Recognition = {
   continuous: boolean;
   interimResults: boolean;
@@ -192,7 +192,8 @@ export function useVoice(model: boolean, handlers: Handlers) {
         if (next === text) return;
         got = true;
         text = next;
-        latest.current.onText(text);
+        // With the model listening too, these rougher words are only a backup, so they stay out of sight.
+        if (!recorder) latest.current.onText(text);
         heardSome();
       };
       rec.onerror = (e) => {

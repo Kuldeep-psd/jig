@@ -6,6 +6,8 @@ import { Icon, ICONS, Mark } from "@/lib/studio/look";
 
 const never = () => () => {};
 const onMac = () => /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+/** Which keys to name. The server can't know the computer, so it draws the Mac ones. */
+export const useIsMac = () => useSyncExternalStore(never, onMac, () => true);
 
 /** The sidebar: undo and redo, the canvas size, the steps made so far, and export. */
 export function Steps({
@@ -40,8 +42,7 @@ export function Steps({
   onMove: (from: number, to: number) => void;
   onRename: (i: number, title: string) => void;
 }) {
-  // The server can't know the computer, so it draws the Mac keys.
-  const isMac = useSyncExternalStore(never, onMac, () => true);
+  const isMac = useIsMac();
   const [naming, setNaming] = useState<string | null>(null);
   // Dragging a step up or down the list. `to` is where it would land.
   const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);

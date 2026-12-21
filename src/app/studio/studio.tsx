@@ -67,7 +67,7 @@ import { StepSlot, SavedStep } from "./saved-step";
 import { Pip, type Lead, type PipMode } from "./pip";
 import { ProgressList } from "./progress-list";
 import { linesOf, measured, SelectionCard, touches, useSelectionBox } from "./select";
-import { Steps } from "./steps";
+import { Steps, useIsMac } from "./steps";
 import { useVoice, type Voice } from "./voice";
 import { Welcome } from "./welcome";
 import { useZoom } from "./zoom";
@@ -995,12 +995,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
     // The newest words stay in sight.
     if (listening && askBox.current) askBox.current.scrollLeft = askBox.current.scrollWidth;
   }, [listening, prompt]);
-  const hearing =
-    voice === "off"
-      ? ""
-      : voice === "writing" && speechModel
-        ? "Google is writing down what you said…"
-        : HEARING[voice];
+  const voiceKey = useIsMac() ? "⌥V" : "Alt+V";
   // Hovering or focusing a knob highlights its row in the card, and the other way round.
   useEffect(() => {
     let on = "";
@@ -1195,6 +1190,13 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
         else if (selection.length) setSelectedIds([]);
         else leave();
         return;
+      }
+      // By its place on the keyboard: Option turns V into √ on a Mac.
+      if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.code === "KeyV") {
+        e.preventDefault();
+        if (e.repeat || streaming || voice === "writing") return;
+        askBox.current?.focus({ preventScroll: true }); // keeps what was typed elsewhere, and Enter sends
+        return listen();
       }
       if (listening && e.key === "Enter" && !el?.closest("button, a, input, textarea, select"))
         return stopVoice();
@@ -2066,8 +2068,8 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               placeholder={
-                listening
-                  ? hearing
+                voice !== "off"
+                  ? HEARING[voice]
                   : comparing
                     ? 'Change these options: "bolder", "try a fourth"…'
                     : inside
@@ -2079,6 +2081,9 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
               aria-label="Ask for a tool"
               readOnly={streaming || listening}
             />
+            <span className="st-keyhint" aria-hidden="true">
+              <kbd>{voiceKey}</kbd> to talk
+            </span>
             <button
               type="button"
               className="ui-btn is-icon is-large st-mic"
@@ -2086,7 +2091,8 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
               disabled={streaming || voice === "writing"}
               aria-pressed={voice === "listening"}
               aria-label={listening ? "Send what I said" : "Speak instead of typing"}
-              data-tip={listening ? undefined : "Speak instead of typing"}
+              aria-keyshortcuts="Alt+V"
+              data-tip={listening ? undefined : `Speak instead of typing  ${voiceKey}`}
             >
               {listening ? <i className="st-mic-live" /> : <Icon d={ICONS.mic} />}
             </button>
@@ -2114,7 +2120,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
               (voice === "listening" ? (
                 "Take your time. Press Go when you're done, or Esc to drop it."
               ) : voice === "writing" && prompt ? (
-                hearing
+                HEARING.writing
               ) : handDrawing ? (
                 [
                   handDrawing.into &&

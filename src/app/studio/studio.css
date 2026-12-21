@@ -646,6 +646,30 @@
 .st-pen {
   display: none;
 }
+.st-keyhint {
+  display: none;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  color: var(--t3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.st-keyhint kbd {
+  display: inline-grid;
+  place-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--r-s);
+  background: var(--fill-2);
+  color: var(--t1);
+  font: inherit;
+}
+@media (min-width: 1100px) and (pointer: fine) {
+  .st-bar:has(input:focus:placeholder-shown:not([data-voice])) .st-keyhint {
+    display: flex;
+  }
+}
 /* Always as tall as a small button, so the canvas doesn't move when a hint comes and goes */
 .st-status {
   display: flex;

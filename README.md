@@ -30,7 +30,7 @@ JIG_MODEL=google/gemini-4-hydrogen-free
 
 Any other model on the [Gateway list](https://www.openui.com/cloud/gateway/models) works the same way.
 
-You can also talk to Jig: press the microphone, say what you want, and press Go. It uses the browser's own speech recognition, which needs no key. For better hearing, add a free [Google AI Studio key](https://aistudio.google.com/apikey) as `GEMINI_API_KEY`. OpenUI Gateway has no speech to text yet. On Google's free tier, recordings may be used to improve its products, and an app offered in the EEA, Switzerland or the UK needs the paid tier ([terms](https://ai.google.dev/gemini-api/terms)).
+You can also talk to Jig: press the microphone or ⌥V (Alt+V on Windows), say what you want, and press Go or the same key again. It uses the browser's own speech recognition, which needs no key. For better hearing, add a free [Google AI Studio key](https://aistudio.google.com/apikey) as `GEMINI_API_KEY`. OpenUI Gateway has no speech to text yet. On Google's free tier, recordings may be used to improve its products, and an app offered in the EEA, Switzerland or the UK needs the paid tier ([terms](https://ai.google.dev/gemini-api/terms)).
 
 ## Try this
 
