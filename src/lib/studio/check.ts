@@ -32,12 +32,9 @@ const callable = Object.fromEntries(
     { fn, params: z.toJSONSchema(params), returns: z.toJSONSchema(returns ?? z.unknown()) },
   ]),
 ) as EvaluationContext["functions"];
-/** Each knob's place on the canvas at the tool's default values: [label, x, y]. PointsHandle is left out (it sits on its points). */
-function knobProblems(program: string, canvas: Edges) {
-  const found: string[] = [];
-  const lines = statements(program);
+/** What an expression comes to at the tool's defaults, following names and $variables. */
+function reader(lines: { name: string; text: string }[]) {
   const source = new Map(lines.map((l) => [l.name, l.text]));
-  /** What an expression comes to at the tool's defaults, following names and $variables. */
   const run = (expr: string, seen: string[] = []): unknown => {
     const next = (name: string) =>
       source.has(name) && !seen.includes(name) ? run(source.get(name)!, [...seen, name]) : NaN;
@@ -47,6 +44,43 @@ function knobProblems(program: string, canvas: Edges) {
       functions: callable,
     });
   };
+  return run;
+}
+/** Turns a length knob round when it runs away from its part: a point of a Shape is where it would land the other way, and none is where it lands now. */
+export function withKnobsOnTheirPart(program: string): string {
+  const lines = statements(program),
+    run = reader(lines);
+  const points = lines.flatMap(({ text }) =>
+    [...text.matchAll(/\bShape\(/g)].flatMap((m) => {
+      const pts = run(argsOf(text, m.index)[0]);
+      return Array.isArray(pts) ? pts.filter(Array.isArray) : [];
+    }),
+  ) as number[][];
+  let turned = false;
+  const out = lines.map(({ name, text }) => {
+    if (!text.startsWith("LengthHandle(")) return { name, text };
+    const a = argsOf(text),
+      [length, cx, cy, angle] = a.slice(0, 4).map((e) => run(e));
+    if (![length, cx, cy].every(Number.isFinite) || ![0, 90, 180, 270].includes(angle as number))
+      return { name, text };
+    const axis = (angle as number) % 180 ? 0 : 1;
+    const lands = (deg: number) => {
+      const at = polar(cx as number, cy as number, length as number, deg)[axis];
+      return points.some((p) => Math.abs(p[axis] - at) < 0.5);
+    };
+    const other = ((angle as number) + 180) % 360;
+    if (lands(angle as number) || !lands(other)) return { name, text };
+    turned = true;
+    return { name, text: `LengthHandle(${a.with(3, String(other)).join(", ")})` };
+  });
+  return turned ? out.map((s) => `${s.name} = ${s.text}`).join("\n") : program;
+}
+/** Each knob's place on the canvas at the tool's default values: [label, x, y]. PointsHandle is left out (it sits on its points). */
+function knobProblems(program: string, canvas: Edges) {
+  const found: string[] = [];
+  const lines = statements(program);
+  const source = new Map(lines.map((l) => [l.name, l.text]));
+  const run = reader(lines);
   const value = (expr: string | undefined, fallback: number) => {
     const result = expr ? run(expr) : fallback;
     return typeof result === "number" ? result : NaN; // not a number we can place
@@ -189,6 +223,6 @@ export function tidied(
   const { program: live, dropped } = withoutDeadControls(program);
   const what = dropped.length === 1 ? "a knob" : `${dropped.length} knobs`;
   const fixed = dropped.length ? `Removed ${what} that moved nothing (${dropped.join(", ")}).` : "";
-  const sound = withSoundAssumptions(live, before, request);
+  const sound = withSoundAssumptions(withKnobsOnTheirPart(live), before, request);
   return { program: sound, fixed, found: problems(sound, parse, canvas).map(String) };
 }

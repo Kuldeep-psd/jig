@@ -2,7 +2,7 @@
 // program the model writes, so it gets knobs and values and can be refined by asking.
 import { split as splitStatements, tokenize } from "@openuidev/lang-core";
 
-import { toPts, type PathKind, type Pt } from "./geometry";
+import { toPts, type FoldLine, type PathKind, type Pt } from "./geometry";
 
 type Statement = { name: string; text: string };
 const write = (all: Statement[]) => all.map((s) => `${s.name} = ${s.text}`).join("\n");
@@ -535,6 +535,7 @@ export function pathLines(program: string, points: string) {
     before: Pt[];
     after: Pt[];
     gate?: { name: string; value: unknown };
+    fold?: FoldLine;
   }[] = [];
   for (const { name, text } of all) {
     for (const m of text.matchAll(/\b(Shape|Along)\(/g)) {
@@ -543,6 +544,7 @@ export function pathLines(program: string, points: string) {
         lists = line.startsWith("@Concat(") ? argsOf(line) : [a[0]],
         at = lists.indexOf(points);
       if (at < 0) continue;
+      const mirror = text.slice(0, m.index).match(/\bMirror\(\s*"(\w+)"\s*,\s*([\d.]+)\s*,/);
       const holder = gateOf(text)
         ? text
         : all.find(
@@ -556,6 +558,7 @@ export function pathLines(program: string, points: string) {
         before: lists.slice(0, at).flatMap(literal),
         after: lists.slice(at + 1).flatMap(literal),
         gate: holder ? gateOf(holder) : undefined,
+        fold: mirror ? { across: mirror[1] === "horizontal", at: Number(mirror[2]) } : undefined,
       });
     }
   }

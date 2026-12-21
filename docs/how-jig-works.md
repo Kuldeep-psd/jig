@@ -59,13 +59,14 @@ Not every request makes a step. The model picks one kind of reply:
 
 ## Who does what
 
-| The model decides                              | Code guarantees                                                                                          |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| What a request means and which step it's about | A step that an `Edit` doesn't name can't change                                                          |
-| Which shapes to use                            | Dragging, moving, undo and export don't use the model. They only pause while a reply arrives             |
-| Which knobs you get, and where they sit        | A knob that moves nothing is taken out                                                                   |
-| Colours, sizes and other starting values       | Changing a step keeps the values you set, unless the reply renames them or changes their starting values |
-| What to assume, and what to suggest next       | When the model revises a tool, it can't leave out a piece you drew by hand                               |
+| The model decides                              | Code guarantees                                                                                                |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| What a request means and which step it's about | A step that an `Edit` doesn't name can't change                                                                |
+| Which shapes to use                            | Dragging, moving, undo and export don't use the model. They only pause while a reply arrives                   |
+| Which knobs you get, and where they sit        | A knob that moves nothing is taken out                                                                         |
+| Knobs you can name (length, width), not points | A length knob that points away from its shape is turned round, and mirrored halves are joined into one outline |
+| Colours, sizes and other starting values       | Changing a step keeps the values you set, unless the reply renames them or changes their starting values       |
+| What to assume, and what to suggest next       | When the model revises a tool, it can't leave out a piece you drew by hand                                     |
 
 Nothing in the left column is guaranteed. "Make one part at a time" and "don't put knobs on top of each other" are rules the model is given, and it can still break them. If something must always hold, it belongs in code with a check in `scripts/check-studio.ts`.
 

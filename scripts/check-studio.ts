@@ -16,9 +16,11 @@ import {
   STUDIO_NOTES,
 } from "../src/app/studio/inside/demos";
 import { POST as hear } from "../src/app/api/voice/route";
-import { problems as problemsFound } from "../src/lib/studio/check";
+import { problems as problemsFound, withKnobsOnTheirPart } from "../src/lib/studio/check";
 import { applyEdit, type Step } from "../src/lib/studio/actions";
 import {
+  isHalf,
+  joinMirrored,
   insertPoint,
   markCorners,
   placePoint,
@@ -574,6 +576,21 @@ check(
   );
 }
 
+// ---------- Knobs that point away from their part ----------
+{
+  const leaf = (angle: number) =>
+    `$l = 580\n$w = 250\nleaf = Mirror("vertical", 500, [Shape([[500, 790], [365, 790 - $w], [500, 790 - $l]], true, true)])\nlong = LengthHandle($l, 500, 790, 0, "Length")\nwidest = LengthHandle($w, 500, 790, ${angle}, "Widest point", 60, $l - 60)`;
+  const down = `$h = 300\nbox = Rect(300, 500, 200, $h)\ntall = LengthHandle($h, 400, 500, 180, "Height")`;
+  check("a knob off its part is turned round", [
+    ...(withKnobsOnTheirPart(leaf(180)) === leaf(0) ? [] : [withKnobsOnTheirPart(leaf(180))]),
+    ...(withKnobsOnTheirPart(leaf(0)) === leaf(0) ? [] : ["one that was right moved"]),
+    ...(withKnobsOnTheirPart(down) === down ? [] : ["one Jig can't judge moved"]),
+  ]);
+  check(
+    "no sample's knobs are turned",
+    SAMPLE_TOOLS.filter((t) => withKnobsOnTheirPart(t.program) !== t.program).map((t) => t.prompt),
+  );
+}
 // ---------- Knobs that move nothing ----------
 for (const t of SAMPLE_TOOLS)
   check(`nothing dead in ${t.prompt}`, withoutDeadControls(t.program).dropped);
@@ -684,6 +701,69 @@ const stroke = trace([
 const reach = curves(shapePath(corners, true, true)).flatMap((c) =>
   [0.25, 0.5, 0.75].map((t) => cubic(c, t)),
 );
+{
+  // Half a leaf in a Mirror: one outline, the same on both sides, that bends from its very first point.
+  const half = [
+      [500, 790],
+      [365, 540],
+      [500, 210],
+    ],
+    fold = { across: false, at: 500 },
+    joined = joinMirrored(half, true, fold),
+    sides = curves(shapePath(joined, true, true)),
+    flat = (c: number[]) => Math.abs(cubic(c, 0.5)[0] - (c[0] + c[6]) / 2);
+  check("a mirrored half is known by its ends", [
+    ...(isHalf(half, fold) ? [] : ["a half is not seen"]),
+    ...(isHalf(half.slice(1), fold) ? ["one that only touches is"] : []),
+  ]);
+  check(
+    "the two halves match",
+    [
+      [0, 3],
+      [1, 2],
+    ].filter(([a, b]) =>
+      [0.2, 0.5, 0.8].some((t) => {
+        const p = cubic(sides[a], t),
+          q = cubic(sides[b], 1 - t);
+        return Math.abs(1000 - p[0] - q[0]) > 0.01 || Math.abs(p[1] - q[1]) > 0.01;
+      }),
+    ),
+  );
+  check(
+    "the first and last sides bend",
+    sides.filter((c) => flat(c) < 15),
+  );
+  const heart = [
+      [500, 370],
+      [360, 250],
+      [220, 300],
+      [500, 790],
+    ],
+    looped = [heart[0], heart[2], heart[1], heart[0], heart[3]];
+  check(
+    "a half listed from the wrong end is turned round",
+    shapePath(joinMirrored(looped, true, fold), true, true) ===
+      shapePath(joinMirrored(heart, true, fold), true, true)
+      ? []
+      : [joinMirrored(looped, true, fold)],
+  );
+  const flat800 = [
+    [500, 800],
+    [400, 800],
+    [350, 600],
+    [500, 200],
+  ];
+  const under = curves(shapePath(joinMirrored(flat800, true, fold), true, true));
+  check(
+    "a flat base has no dent in the middle",
+    [under[0], under.at(-1)!].filter((c) => c.filter((_, i) => i % 2).some((y) => y < 799.9)),
+  );
+  const line = pathLines(
+    `$p = [[500, 1], [400, 2], [500, 3]]\na = Mirror("vertical", 500, [Shape($p, true, true)])`,
+    "$p",
+  )[0];
+  check("the points of a half know the fold", line?.fold?.at === 500 ? [] : [line]);
+}
 check(
   "a pencilled box stays a box",
   reach.filter(([x, y]) => x < 194 || x > 806 || y < 494 || y > 606),

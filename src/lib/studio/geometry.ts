@@ -35,6 +35,13 @@ export function pull(
     b = at(i + 1);
   if (p.length >= 4) return !ahead && p.length >= 6 ? [p[4], p[5]] : [p[2], p[3]];
   if (!smooth) return [0, 0];
+  // An open line's first or last side bends like the one next to it, or it would run straight and then turn.
+  if (!closed && n > 2 && i === (ahead ? 0 : n - 1)) {
+    const near = pull(pts, ahead ? 1 : n - 2, { closed, smooth }, !ahead),
+      q = ahead ? b : a,
+      way = ahead ? 1 : -1;
+    return [0, 1].map((k) => (way * 2 * (q[k] - p[k])) / 3 - near[k]) as [number, number];
+  }
   // Catmull-Rom, but never more than a third of the side it bends: a short side next to a long one would bulge.
   const dx = (b[0] - a[0]) / 6,
     dy = (b[1] - a[1]) / 6,
@@ -78,6 +85,56 @@ export function shapePath(pts: Pt[], closed: boolean, smooth: boolean, round = 0
     d += ` C ${p[0] + a[0]} ${p[1] + a[1]} ${q[0] - b[0]} ${q[1] - b[1]} ${q[0]} ${q[1]}`;
   }
   return d + (closed ? " Z" : "");
+}
+/** The line a Mirror folds across: x = at, or y = at when across. */
+export type FoldLine = { across: boolean; at: number };
+/** Whether these points are half an outline: they start and end on the fold. */
+export const isHalf = (pts: Pt[], { across, at }: FoldLine) =>
+  pts.length > 2 &&
+  [pts[0], pts[pts.length - 1]].every((p) => Math.abs(p[across ? 1 : 0] - at) < 0.5);
+/** Half an outline joined to its mirror image as one closed outline: a tip where it meets the fold steeply, one flat run where it meets it square on. */
+export function joinMirrored(listed: Pt[], smooth: boolean, { across, at }: FoldLine): Pt[] {
+  let half = listed;
+  // A last side along the fold draws nothing: the rest was listed from the wrong end, so turn it round.
+  if (half.length > 3 && Math.abs(half[half.length - 2][across ? 1 : 0] - at) < 0.5) {
+    const turn = ([x, y, dx, dy, bx = dx, by = dy]: Pt) =>
+      dx === undefined ? [x, y] : [x, y, -bx, -by, -dx, -dy];
+    half = [...half.slice(1, -1).reverse().map(turn), half[half.length - 1]];
+  }
+  const kind = { closed: false, smooth },
+    last = half.length - 1,
+    flip = ([x, y]: Pt) => (across ? [x, -y] : [-x, y]),
+    pts = half.map((p, i) => ({
+      p: p.slice(0, 2),
+      ahead: pull(half, i, kind, true) as Pt,
+      behind: pull(half, i, kind, false) as Pt,
+    })),
+    back = (v: Pt) => flip(v).map((n) => -n),
+    along = across ? 0 : 1;
+  for (const [end, next, side] of [
+    [0, 1, "ahead"],
+    [last, last - 1, "behind"],
+  ] as const) {
+    if (!smooth || half[end].length >= 4) continue;
+    const [a, b] = [half[end], half[next]],
+      steep = Math.abs(b[along] - a[along]) / (Math.abs(b[1 - along] - a[1 - along]) || 1e-6);
+    pts[end][side][along] *= Math.max(0, Math.min(1, (steep - 0.4) * 2.5)); // eased, so nothing snaps during a drag
+  }
+  return [
+    ...pts.map(({ p, ahead, behind }, i) => [
+      ...p,
+      ...(i === last ? back(behind) : ahead),
+      ...(i === 0 ? back(ahead) : behind),
+    ]),
+    ...pts
+      .slice(1, -1)
+      .reverse()
+      .map(({ p: [x, y], ahead, behind }) => [
+        ...(across ? [x, 2 * at - y] : [2 * at - x, y]),
+        ...back(behind),
+        ...back(ahead),
+      ]),
+  ];
 }
 /** The middle of the line from point i to the next, on the curve itself. */
 export function middle(pts: Pt[], i: number, kind: PathKind): Pt {

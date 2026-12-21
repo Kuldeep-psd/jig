@@ -40,6 +40,8 @@ import {
   hasCurve,
   HOME,
   insertPoint,
+  isHalf,
+  joinMirrored,
   middle,
   placeTransform,
   polar,
@@ -48,6 +50,7 @@ import {
   sin,
   toPts,
   type CanvasSize,
+  type FoldLine,
   type Place,
   type Pt,
 } from "./geometry";
@@ -340,10 +343,12 @@ const Bar = defineComponent({
     );
   },
 });
+/** The line a Mirror folds across, for a Shape that is half of one outline. Null inside anything that moves or cuts its shapes. */
+const Fold = createContext<(FoldLine & { copy: boolean }) | null>(null);
 const Shape = defineComponent({
   name: "Shape",
   description:
-    "An outline through points [[x,y], ...]: closed makes a filled shape, smooth curves it through the points. A point may carry its own curve handle, [x, y, dx, dy]; [x, y, 0, 0] is a sharp corner. round is a radius for the corners when smooth is off. Bind points to a $variable and give it a PointsHandle so the person shapes it by hand. For leaves, blobs, mountains, letters, any free form.",
+    "An outline through points [[x,y], ...]: closed makes a filled shape, smooth curves it through the points. A point may carry its own curve handle, [x, y, dx, dy]; [x, y, 0, 0] is a sharp corner. round is a radius for the corners when smooth is off. Write the points from $variables that are measurements ($length, $width), or, for an outline with none, bind points to one $variable list with a PointsHandle.",
   props: z.object({
     points: z.array(z.array(z.number())),
     closed: z.boolean().optional(),
@@ -351,11 +356,17 @@ const Shape = defineComponent({
     ...paint,
     round: z.number().optional(),
   }),
-  component: ({ props }) => {
-    const closed = props.closed ?? true;
+  component: function ShapeView({ props }) {
+    const fold = useContext(Fold),
+      half = toPts(props.points),
+      // Two halves that only touch leave a hairline between them, so they are drawn as one outline.
+      joins = !!fold && isHalf(half, fold);
+    if (joins && fold.copy) return null;
+    const closed = joins || (props.closed ?? true),
+      pts = joins ? joinMirrored(half, !!props.smooth, fold) : half;
     return (
       <path
-        d={shapePath(toPts(props.points), closed, !!props.smooth, num(props.round))}
+        d={shapePath(pts, closed, !!props.smooth, num(props.round))}
         {...paintAttrs(props, closed)}
         strokeLinejoin="round"
         strokeLinecap="round"
@@ -402,7 +413,11 @@ const Group = defineComponent({
       transform={str(props.transform)}
       opacity={props.opacity == null ? undefined : num(props.opacity)}
     >
-      {renderNode(props.children)}
+      {props.transform ? (
+        <Fold.Provider value={null}>{renderNode(props.children)}</Fold.Provider>
+      ) : (
+        renderNode(props.children)
+      )}
     </g>
   ),
 });
@@ -418,16 +433,18 @@ const Cut = defineComponent({
     const id = useId(),
       far = { x: -10000, y: -10000, width: 20000, height: 20000 };
     return (
-      <g>
-        <filter id={`${id}f`} filterUnits="userSpaceOnUse" {...far}>
-          <feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" />
-        </filter>
-        <mask id={id} maskUnits="userSpaceOnUse" {...far}>
-          <rect {...far} fill="#fff" />
-          <g filter={`url(#${id}f)`}>{renderNode(props.holes)}</g>
-        </mask>
-        <g mask={`url(#${id})`}>{renderNode(props.shapes)}</g>
-      </g>
+      <Fold.Provider value={null}>
+        <g>
+          <filter id={`${id}f`} filterUnits="userSpaceOnUse" {...far}>
+            <feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" />
+          </filter>
+          <mask id={id} maskUnits="userSpaceOnUse" {...far}>
+            <rect {...far} fill="#fff" />
+            <g filter={`url(#${id}f)`}>{renderNode(props.holes)}</g>
+          </mask>
+          <g mask={`url(#${id})`}>{renderNode(props.shapes)}</g>
+        </g>
+      </Fold.Provider>
     );
   },
 });
@@ -449,7 +466,7 @@ const Radial = defineComponent({
     const cx = num(props.cx),
       cy = num(props.cy),
       a0 = num(props.startAngle);
-    const kids = renderNode(props.children);
+    const kids = <Fold.Provider value={null}>{renderNode(props.children)}</Fold.Provider>;
     return (
       <g>
         {Array.from({ length: n }, (_, i) =>
@@ -504,7 +521,7 @@ const Along = defineComponent({
 const Mirror = defineComponent({
   name: "Mirror",
   description:
-    'Draws its children and their mirror image across a line: axis "vertical" flips across x = at (left-right symmetry), "horizontal" across y = at. Draw one half; the other follows every edit.',
+    'Draws its children and their mirror image across a line: axis "vertical" flips across x = at (left-right symmetry), "horizontal" across y = at. Draw one half; the other follows every edit. A Shape that starts and ends on that line joins its image into one outline.',
   props: z.object({
     axis: z.enum(["vertical", "horizontal"]),
     at: z.number(),
@@ -512,18 +529,17 @@ const Mirror = defineComponent({
   }),
   component: ({ props, renderNode }) => {
     const a = num(props.at, 500),
+      across = props.axis === "horizontal",
       kids = renderNode(props.children);
     return (
       <g>
-        {kids}
+        <Fold.Provider value={{ across, at: a, copy: false }}>{kids}</Fold.Provider>
         <g
           transform={
-            props.axis === "horizontal"
-              ? `translate(0 ${2 * a}) scale(1 -1)`
-              : `translate(${2 * a} 0) scale(-1 1)`
+            across ? `translate(0 ${2 * a}) scale(1 -1)` : `translate(${2 * a} 0) scale(-1 1)`
           }
         >
-          {kids}
+          <Fold.Provider value={{ across, at: a, copy: true }}>{kids}</Fold.Provider>
         </g>
       </g>
     );
@@ -1073,7 +1089,7 @@ const AngleHandle = defineComponent({
 const LengthHandle = defineComponent({
   name: "LengthHandle",
   description:
-    "Drag along a direction to set a length measured from cx,cy at angle; binds length to a $variable. For hand length, tick length, how far something reaches. To measure inward from an edge, put cx,cy on the edge and point angle at the centre (180 at 12 o'clock).",
+    "Drag along a direction to set a length measured from cx,cy; binds length to a $variable. angle is the way it runs from there: 0 up, 90 right, 180 down, 270 left. A height above a base at cx,cy is always 0. For hand length, tick length, how far something reaches. To measure inward from an edge, put cx,cy on the edge and point angle at the centre (180 at 12 o'clock).",
   props: z.object({
     length: reactive(z.number()),
     cx: z.number(),
@@ -1383,12 +1399,21 @@ const PointsHandle = defineComponent({
     const lines = useMemo(() => pathLines(program, target), [program, target]),
       gate = lines.find((l) => l.gate)?.gate?.name;
     const shown = useStateField<unknown>(gate ?? "points.gate", undefined).value;
-    const { kind, before, after } = lines.find(
-      (l) => !l.gate || (l.gate.name === gate && l.gate.value === shown),
-    ) ??
-      lines[0] ?? { kind: { closed: false, smooth: false }, before: [], after: [] };
+    const {
+      kind: drawn,
+      before,
+      after,
+      fold,
+    } = lines.find((l) => !l.gate || (l.gate.name === gate && l.gate.value === shown)) ??
+      lines[0] ?? {
+        kind: { closed: false, smooth: false },
+        before: [],
+        after: [],
+        fold: undefined,
+      };
     const whole = [...before, ...pts, ...after],
-      from = before.length;
+      from = before.length,
+      kind = fold && isHalf(whole, fold) ? { ...drawn, closed: false } : drawn;
     const sides =
       pts.length < 2 ? 0 : kind.closed && whole.length === pts.length ? pts.length : pts.length - 1;
     const change = (i: number, p: Pt) =>
@@ -1453,7 +1478,7 @@ const PointsHandle = defineComponent({
         <details className="ts-points" onToggle={(e) => setListed(e.currentTarget.open)}>
           <summary className="ui-btn is-row">
             <Icon d={ICONS.chevron} size={14} />
-            {props.label ? `${props.label}s` : "Points"} ({pts.length})
+            {props.label ? `${props.label}, ${pts.length} points` : `${pts.length} points`}
           </summary>
           <ol className="ui-fade-y">
             {(listed ? pts : []).map((p, i) => (
@@ -2796,7 +2821,7 @@ export const promptOptions = {
     "Spatial values (position, size, radius, angle, length, count around a centre, the points of a free form) get a handle on the canvas, placed on the thing it changes. Put in panel only what cannot be dragged: the part's colour, a style, words. Expose only what matters for this step.",
     "Place each knob where its effect shows: work out its position at the default values and check that it lands on the edge it moves, on the canvas, at least 40 from every other knob. A width or thickness uses WidthHandle centred on that part; never measure one from 500,500, which leaves the knob in the middle of the drawing. A CountHandle ring sits just outside or just inside the parts it counts and follows their size. Choose min and max so the part stays on the canvas. The frame round every tool already turns the whole part about its middle, so add an angle knob only when they ask for one or the part turns about another point, like a clock hand.",
     `A triangle, pentagon, hexagon or any other regular shape with straight sides is one Polygon, its fill and its outline in the same call. Its number of sides is always a $variable with a CountHandle from 3 to 12 (higher when they ask for more sides), on a ring at 0.6 of its radius, even when they named the shape, so they can try others; its RadiusHandle takes -360 / $sides as at, plus its turn if it has one, which keeps that knob on a corner. A square is a Rect with one $side for both its width and height, sized by WidthHandle($side, 500, 500, 90). Making a round part into one swaps its Circle for a Polygon and keeps its other $variables and knobs. To round its corners, keep the Polygon and set round to a $round with LengthHandle($round, @PolarX(cx, $r, 360 / $sides), @PolarY(cy, $r, 360 / $sides), 360 / $sides + 180, "Corner rounding", 0, $r * 0.5), starting at about 60; a Shape with straight sides rounds the same way and a Rect by its rx. Never build one from triangles or petals, and never draw a shape's fill and its outline as two shapes that have to match.`,
-    "For a free form, keep its points in a $variable list, draw it with Shape and give it a PointsHandle. Use 4 to 10 points. If it is symmetric, draw one half inside Mirror so both halves follow.",
+    "Give the person the measurements they would name out loud: how long, how wide, how tall, where it is widest, how narrow the neck. A form with its own outline is a Shape whose points are written from those $variables, such as [500 - $width / 2, 790 - $widest], 3 to 6 points for each side, listed in the order a pen would meet them going round the edge (half a heart: the dip, the top of the lobe, the widest point, the tip), with a LengthHandle or WidthHandle for each. If it is symmetric, draw one half inside Mirror, going from the axis at one end to the axis at the other, touching it nowhere between. Use a sharp corner, [x, y, 0, 0], only where the real thing has one, such as either end of a flat base. Only an outline that has no such measurements (a cloud, a coastline, a ridge of peaks, a splash) keeps its points in a $variable list with a PointsHandle, 4 to 10 of them. Never give a bare position, such as the Y of a tip or a base, as the knob for a length or a height: the frame round the tool already moves the part.",
     'Bind handles and controls to bare $variables, e.g. AngleHandle($tilt, 500, 500, 300, "Tilt"). An expression in a bound slot cannot be dragged, and neither can an item of a list ($p[0]): give a point its own two $variables ($px, $py) with PointHandle, or keep several in one list with PointsHandle.',
     "Build on the existing drawing: scene gives where each step and the open tool really are (measured boxes and centres, in canvas units), so place new parts against those; a step's state holds the values the person set. Never redraw an existing step, except the open tool when you are changing it. Draw only what was asked: no sky, ground or background of your own.",
     "Never hide part of a shape under one painted in a background colour: the patch shows as soon as something else is behind it. Use Cut.",
@@ -2806,13 +2831,15 @@ export const promptOptions = {
   ],
   examples: [
     `root = Reply(leafTool, ideas)
-leafTool = Tool("Leaf", "Both halves mirror each other.", [leaf], [base, outline], [leafTint], "Add leaf", [Assumed("Smooth pointed leaf", ["Round leaf", "Lobed oak leaf"])])
-$base = 780
-$edge = [[500, 200], [400, 330], [370, 500], [430, 680]]
+leafTool = Tool("Leaf", "Both halves mirror each other.", [leaf], [long, wide, widest], [leafTint], "Add leaf", [Assumed("Smooth pointed leaf", ["Round leaf", "Lobed oak leaf"])])
+$leafLength = 580
+$leafWidth = 270
+$leafWidest = 250
 $leafColor = "#3f8f4a"
-leaf = Mirror("vertical", 500, [Shape(@Concat($edge, [[500, $base]]), false, true, $leafColor, $leafColor, 2)])
-base = PointHandle(500, $base, "Leaf base")
-outline = PointsHandle($edge, "Edge")
+leaf = Mirror("vertical", 500, [Shape([[500, 790], [500 - $leafWidth / 2, 790 - $leafWidest], [500, 790 - $leafLength]], true, true, $leafColor)])
+long = LengthHandle($leafLength, 500, 790, 0, "Leaf length", 200, 700)
+wide = WidthHandle($leafWidth, 500, 790 - $leafWidest, 90, "Leaf width", 40, 700)
+widest = LengthHandle($leafWidest, 500, 790, 0, "Widest point", 60, $leafLength - 60)
 leafTint = Swatches($leafColor, ["#3f8f4a", "#7bb662", "#c9a227", "#b5462e"], "Leaf colour")
 ideas = ["a midrib down the middle", "a stem under it", "veins on each side"]`,
     `root = Reply(ribTool, ideas, "next")

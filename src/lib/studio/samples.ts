@@ -21,19 +21,21 @@ ideas = ["hour marks around the rim", "two hands set to now", "a red second hand
     prompt: "A symmetric leaf",
     match: /\b(leaf|leaves|petals?|plants?|foliage)\b/i,
     program: `root = Reply(tool)
-tool = Tool("Leaf", "Both halves mirror each other; the midrib runs down the middle.", [leaf, vein], [base, outline, veinTip, veinWide], [leafTint, veinTint], "Add leaf", [Assumed("Mid green", $leafColor), Assumed("White vein", $veinColor)])
-$base = 780
-$edge = [[500, 200], [400, 330], [370, 500], [430, 680]]
+tool = Tool("Leaf", "Both halves mirror each other; the midrib runs down the middle.", [leaf, vein], [long, wide, widest, veinTip, veinWide], [leafTint, veinTint], "Add leaf", [Assumed("Mid green", $leafColor), Assumed("White vein", $veinColor)])
+$leafLength = 580
+$leafWidth = 270
+$leafWidest = 250
 $leafColor = "#3f8f4a"
-$veinLength = 560
+$veinLength = 480
 $veinWidth = 6
 $veinColor = "#ffffff"
-leaf = Mirror("vertical", 500, [Shape(@Concat($edge, [[500, $base]]), false, true, $leafColor, $leafColor, 2)])
-vein = Line(500, $base, 500, $base - $veinLength, $veinColor, $veinWidth)
-base = PointHandle(500, $base, "Leaf base")
-outline = PointsHandle($edge, "Edge")
-veinTip = LengthHandle($veinLength, 500, $base, 0, "Vein length", 60, 580)
-veinWide = WidthHandle($veinWidth, 500, $base - $veinLength * 0.3, 90, "Vein width", 1, 40)
+leaf = Mirror("vertical", 500, [Shape([[500, 790], [500 - $leafWidth / 2, 790 - $leafWidest], [500, 790 - $leafLength]], true, true, $leafColor)])
+vein = Line(500, 790, 500, 790 - $veinLength, $veinColor, $veinWidth)
+long = LengthHandle($leafLength, 500, 790, 0, "Leaf length", 200, 700)
+wide = WidthHandle($leafWidth, 500, 790 - $leafWidest, 90, "Leaf width", 40, 700)
+widest = LengthHandle($leafWidest, 500, 790, 0, "Widest point", 60, $leafLength - 60)
+veinTip = LengthHandle($veinLength, 500, 790, 0, "Vein length", 60, 580)
+veinWide = WidthHandle($veinWidth, 500, 790 - $veinLength * 0.2, 90, "Vein width", 1, 40)
 leafTint = Swatches($leafColor, ["#3f8f4a", "#7bb662", "#c9a227", "#b5462e"], "Leaf colour")
 veinTint = Swatches($veinColor, ["#ffffff", "#cfe8c9", "#1f4d2b"], "Vein colour")`,
   },
