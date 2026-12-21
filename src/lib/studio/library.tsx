@@ -435,7 +435,7 @@ const Group = defineComponent({
 const Cut = defineComponent({
   name: "Cut",
   description:
-    "Draws shapes with holes cut clean through them wherever a shape in holes covers them, like Illustrator's minus front: a crescent (a circle with an offset circle cut out), a ring, windows, a keyhole, a bite. What is behind shows through the holes; the holes' own colours do not matter.",
+    'Draws shapes with holes cut clean through them wherever a shape in holes covers them, like Illustrator\'s minus front: a crescent (a circle with an offset circle cut out), a ring, windows, a keyhole, a bite. A notch or wedge (a lily pad, a pie with a slice out, an open mouth) is a three-point Shape from the centre out past the edge: Group([Shape([[500, 500], [440, -20], [560, -20]], true, false, "#000000")], "rotate(" + $turn + " 500 500)"). Never a Polygon, which is centred and cuts the middle out. What is behind shows through the holes; the holes\' own colours do not matter.',
   props: z.object({
     shapes: z.array(z.union([basic, Group.ref])),
     holes: z.array(z.union([basic, Group.ref])),

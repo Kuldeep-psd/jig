@@ -2,11 +2,20 @@
 
 Prompting is a poor way to make things: Jig builds what you describe with a control for every part, so you can grab, drag and fine-tune it by hand.
 
-![A clock being drawn in Jig. Each step is listed in the sidebar, and the open one has its knobs on the drawing and its values on the right.](docs/jig.png)
+![Someone asks for a water lily and gets a ring of petals with knobs on it. They drag a petal's length, ask for a second ring and a golden centre, then add a lily pad, which goes under the flower.](docs/demo.gif)
 
-In a workshop, a jig is a tool you build to make one particular part. Here the model builds it. Ask for a clock and you get a tool for the clock's face, with a knob on the drawing for its size and a slider for its rim. Drag until it looks right, then ask for the hands. The face is saved as a step, and the hands arrive with knobs of their own.
+<!-- The launch video goes here: edit this file on github.com and drag the .mp4 onto the next line. -->
 
-Jig is built with [OpenUI](https://www.openui.com). None of the tools are written in advance: each one is a short OpenUI Lang program that the model writes for what you asked for.
+1. **Ask for one part.** Jig doesn't hand you a finished picture. The model writes a small tool for that part, with knobs on the drawing.
+2. **Shape it by hand.** Drag a knob and the drawing follows at once, without asking the model again.
+3. **Ask for the next part.** The first is kept as a step you can reopen at any time, with its knobs where you left them.
+
+| Shape it by hand                                                 | Ask for options                                                                       | Change everything at once                                                              |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| ![A petal's length being dragged on the drawing](docs/shape.png) | ![Three styles of clock hands shown side by side on the same clock](docs/options.png) | ![A clock turned dark, with pale marks and an orange second hand](docs/everything.png) |
+| "a water lily", then a drag                                      | "three options for the hands"                                                         | "night colours"                                                                        |
+
+In a workshop, a jig is a tool you build to make one particular part. Here the model builds it. None of the tools are written in advance: each one is a short [OpenUI](https://www.openui.com) Lang program, written for what you asked for.
 
 ## Run it
 
@@ -36,7 +45,7 @@ You can also talk to Jig: press the microphone or ⌥V (Alt+V on Windows), say w
 
 1. Ask for `a swiss railway clock`. You get its face, and nothing else yet.
 2. Drag the knob on the rim. The drawing follows, with no call to the model.
-3. Pick the hands from the suggestions under the prompt. The face becomes step 1.
+3. Pick the hands from the suggestions above the text box. The face becomes step 1.
 4. Say `bolder`. The hands change, and no step is added.
 5. Ask for `three options for the hands`. You see all three on your own drawing, and the one you choose keeps its knobs.
 6. Click the face in the sidebar. The tool that made it opens again, with the values you left.
@@ -80,6 +89,7 @@ Open http://localhost:3000/studio/inside to see every component running, the pro
 | `src/app/studio/zoom.ts`         | Going into one piece of a step and back out                                   |
 | `src/lib/studio/program.ts`      | Reads and edits programs: names, pieces, assumptions, drawings made by hand   |
 | `src/lib/studio/actions.ts`      | Carries out changes to steps that are already in the drawing                  |
+| `src/lib/studio/groups.ts`       | Keeps groups together, and decides where a new or moved step lands            |
 | `src/lib/studio/check.ts`        | Finds mistakes the parser can't, such as a knob that is off the canvas        |
 | `src/lib/studio/samples.ts`      | The tools used without a key                                                  |
 | `src/generated/studio-spec.json` | The library as the model sees it. `npm run generate` writes it; don't edit it |
@@ -98,7 +108,8 @@ npm run format:check
 
 ## Limits
 
-- The drawing lives in the open tab. Reloading clears it, so export first.
+- The drawing lives in the open tab. It survives a reload, but closing the tab loses it, so export it first.
+- It is made for a computer with a mouse or trackpad, not a phone.
 - Fills are flat colours. There are no gradients or images.
 - One request can reshape one step. Colours, values, position and order can change on many steps at once.
 - The API routes have no sign-in or rate limit. Add both before you put Jig online with your own key.
