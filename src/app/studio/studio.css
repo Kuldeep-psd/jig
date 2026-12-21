@@ -1,0 +1,368 @@
+/* How Jig's parts share the window. What each one looks like is in base.css.
+   Every reply, whatever the model made, is the same four things, each with a place of its own, so none can cover another:
+   the header (where you are, what is true of it, what you can do), the art, the card about one thing in it, and the prompt.
+   Together they are one block: the header and the prompt are exactly as wide as the paper and its card. The card's place is kept
+   while it is closed, so the paper never moves or changes size when one opens. A line joins the card to its knob. */
+@property --paper { syntax: "<length>"; inherits: true; initial-value: 0px; }
+@property --block { syntax: "<length>"; inherits: true; initial-value: 0px; }
+.st-root {
+  --rail: 240px; --card: 220px; --head: 76px; --dock: 88px;
+  display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); height: 100dvh; overflow: hidden; background: var(--ground); color: var(--t1);
+  font-family: var(--font-inter), Inter, system-ui, sans-serif; font-size: 13px; line-height: 20px; font-optical-sizing: auto; font-variation-settings: normal; font-feature-settings: "cv11";
+  -webkit-font-smoothing: antialiased; color-scheme: dark;
+}
+/* A plain button, at no weight, so every class wins over it */
+:where(.st-root, .ts-card) :where(button) { font: inherit; color: inherit; background: none; cursor: pointer; }
+:where(.st-root, .ts-card) :where(button:disabled) { cursor: default; }
+.st-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---------- Rail: the brand, the canvas and the steps ---------- */
+.st-steps { display: flex; flex-direction: column; gap: var(--g1); min-height: 0; padding: 0 8px 16px; border-right: 1px solid var(--line); }
+.st-brand { display: flex; align-items: center; gap: 8px; flex: none; height: 64px; padding-left: 8px; }
+.st-mark { flex: none; color: var(--t1); }
+.st-word { margin: 0; font-size: 18px; line-height: 20px; font-weight: 600; letter-spacing: -0.02em; }
+/* The i's dot is a knob */
+.st-i { position: relative; margin: 0 0.03em 0 0.06em; }
+.st-i::after { content: ""; position: absolute; left: 50%; top: 1px; width: 5px; height: 5px; translate: -50% 0; border-radius: 50%; background: var(--knob); box-shadow: 0 0 0 1px var(--t1); }
+.st-undo { display: flex; gap: var(--g1); margin-left: auto; }
+/* The canvas's shape stands in the same 20px as a step's number, so the names line up */
+.st-canvas i, .ts-sizes i { flex: none; max-width: 16px; max-height: 16px; border: 1.5px solid currentcolor; border-radius: 2px; }
+.st-canvas i { margin-inline: auto; }
+.st-canvas { display: grid; grid-template-columns: 20px 1fr auto; }
+.st-canvas .st-size { color: var(--t3); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.st-label { display: flex; justify-content: space-between; margin-top: 12px; }
+.st-label span + span { font-variant-numeric: tabular-nums; }
+.st-steps ol { list-style: none; display: flex; flex-direction: column; gap: var(--g1); overflow: auto; scrollbar-width: thin; scrollbar-color: var(--fill-3) transparent; }
+.st-step:focus-visible { outline-offset: -2px; }
+.st-num { display: grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: var(--r-s); background: var(--fill); font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
+.st-step.is-new { cursor: default; }
+.st-step.is-making { color: var(--t3); background: none; }
+.is-new .st-num { background: none; box-shadow: inset 0 0 0 1px var(--line); }
+.is-making .st-num { box-shadow: none; }
+.is-making .st-num i { width: 8px; height: 8px; border-radius: 1px; background: var(--knob); animation: st-turn 1.2s ease-in-out infinite; }
+@keyframes st-turn { to { transform: rotate(90deg); } }
+.st-export { margin-top: auto; }
+
+/* ---------- The window: tools, then one column the header, the art and the prompt all centre on ---------- */
+.st-main { container-type: size; position: relative; display: grid; grid-template-columns: 48px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: var(--g3); min-width: 0; min-height: 0; padding: var(--g3); background: var(--stage); }
+.st-main > * {
+  --room: calc(100cqw - 48px - var(--g3)); --beside: calc(var(--card) + var(--g3));
+  --paper: max(0px, min(var(--room) - var(--beside), (100cqh - var(--head) - var(--dock) - 2 * var(--g3)) * var(--ratio)));
+  --block: clamp(min(640px, var(--room)), var(--paper) + var(--beside), var(--room));
+}
+.st-tools { grid-area: 1 / 1; align-self: center; z-index: 2; }
+/* Its margins are part of it, so a drag can start beside the paper */
+.st-stage { grid-area: 1 / 2; padding-inline: calc((var(--room) - var(--block)) / 2); position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--head) minmax(0, 1fr); gap: var(--g3); min-width: 0; min-height: 0; }
+.st-ask { grid-area: 2 / 2; justify-self: center; display: flex; flex-direction: column; gap: 8px; width: var(--block); min-width: 0; }
+.st-art { grid-row: 2; container-type: size; position: relative; display: grid; grid-template-columns: minmax(0, max-content) var(--card); gap: var(--g3); justify-content: center; align-items: center; min-width: 0; min-height: 0; }
+.st-board { position: relative; width: min(var(--paper), 100cqh * var(--ratio)); aspect-ratio: var(--ratio); background: #fff; border-radius: 4px; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.06); touch-action: none; user-select: none; color: var(--paper-ink); }
+.st-art.is-fresh { grid-template-columns: minmax(0, max-content); } /* nothing made yet, so no card to keep a place for */
+.st-card-wrap { grid-area: 1 / 1; min-width: 0; } /* one cell: the waiting header and the arriving one are both here for a moment */
+.ts-bar:focus { outline: none; }
+.st-card-wrap :has(.ts-bar) { display: contents; } /* placed by the window, not by the theme's wrapper */
+
+/* ---------- Header: two lines on the left, what you can do on the right ---------- */
+.ts-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: var(--c) var(--c-s); gap: var(--g1) var(--g3); align-items: center; height: var(--head); animation: st-card-in 220ms var(--ease-out); }
+.ts-where, .ts-about, .ts-parts, .ts-assumed, .ts-progress { display: flex; align-items: center; gap: var(--g1); min-width: 0; }
+.ts-about { grid-row: 2; height: var(--c-s); }
+/* Words start where the words in a button start */
+.ts-about > .ui-note, .ts-assumed > span, .ts-progress { padding-left: 12px; }
+/* The whole's name is the way back to it, so it stays put while the parts scroll past */
+.ts-card-title { flex: none; max-width: min(55%, 220px); }
+.ts-card-title .ui-btn { max-width: 100%; }
+.ts-card-title:not(:has(button)) { max-width: 100%; padding-left: 12px; flex: 0 1 auto; }
+.ts-parts { flex: 1; }
+.ts-card-title .ui-btn { color: var(--t1); font-weight: 600; }
+.ts-where .ui-btn:disabled { opacity: 1; background: none; }
+.ts-where .ui-btn[aria-pressed="true"]:disabled { background: var(--fill-3); }
+.ts-where :focus-visible, .ts-assumed :focus-visible { outline-offset: -2px; }
+.ts-parts { list-style: none; }
+.ts-parts li { flex: none; display: flex; align-items: center; gap: var(--g1); }
+/* The part you are in and the way to take it out are one thing */
+.ts-parts li[data-here] { gap: 0; padding-right: 4px; border-radius: var(--r); background: var(--fill-3); }
+.ts-parts li[data-here] .ui-btn:not(.ts-out) { padding-right: 4px; background: none; }
+.ts-parts li[data-off] .ui-btn { color: var(--t3); text-decoration: line-through; }
+.ts-assumed > span { flex: none; margin-right: 4px; color: var(--t2); font-size: 12px; line-height: 16px; }
+.ts-actions { grid-area: 1 / 2 / -1; display: flex; align-items: center; gap: var(--g1); }
+.ts-actions .is-apart:not(:first-child) { margin-left: 8px; }
+.ts-apply { max-width: 176px; }
+.ts-apply:disabled { cursor: progress; }
+.ts-apply:disabled:has(.ts-busy) { opacity: 1; background: var(--fill); } /* off, but it is what there is to read */
+.ts-progress { gap: 12px; margin: 0; list-style: none; overflow: hidden; color: var(--t3); font-size: 12px; line-height: 16px; }
+.ts-progress li { flex: none; display: flex; align-items: center; gap: 6px; }
+.ts-progress li > i { flex: none; width: 8px; height: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--fill-3); }
+.ts-progress li.is-done { color: var(--t2); }
+.ts-progress li.is-done > i { background: var(--t2); box-shadow: none; }
+.ts-progress li.is-now { color: var(--t1); }
+.ts-progress small { font-size: 12px; font-variant-numeric: tabular-nums; }
+
+/* ---------- Card: one at a time, beside the paper and level with what it is about ---------- */
+.ts-details, .ts-more { position: absolute; z-index: 3; width: var(--card); max-height: calc(100% - var(--head) - var(--g3)); overscroll-behavior: contain; animation: ts-detail-in 140ms var(--ease-out), ui-fade linear both; animation-timeline: auto, scroll(self block); }
+.ts-details[hidden], .ts-panel[hidden], .ts-panel > [hidden] { display: none; }
+.ts-panel[inert] { opacity: 0.5; }
+.ts-leader { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; overflow: visible; pointer-events: none; fill: none; stroke-width: 1.5; }
+.st-stage:has([data-flying]) :is(.ts-details, .ts-leader) { opacity: 0; pointer-events: none; } /* not visibility: that would take the focus from the box being typed in */
+@keyframes st-card-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes ts-detail-in { from { opacity: 0; } }
+/* The six tools fill a card's width exactly, so here they need no rule between them */
+.ts-more .ui-tools { justify-content: space-between; gap: 0; }
+.ts-more .ui-tools .is-after-gap { margin: 0; }
+.ts-more .ui-tools .is-after-gap::before { display: none; }
+.ts-glyph { flex: none; fill: var(--knob-text); }
+.ts-fold, .ts-points summary { list-style: none; }
+.ts-fold svg { margin-left: auto; }
+.ts-fold svg, .ts-points summary svg { transition: rotate 180ms var(--ease-out); }
+.ts-fold[aria-expanded="true"] svg, .ts-points[open] summary svg { rotate: 90deg; }
+.ts-points summary::-webkit-details-marker { display: none; }
+.ts-points ol { list-style: none; display: flex; flex-direction: column; gap: var(--g1); max-height: 220px; margin: 4px 0; }
+.ts-nth { width: 16px; color: var(--t3); font-size: 12px; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
+.ts-points li { display: grid; grid-template-columns: 16px minmax(0, 1fr) minmax(0, 1fr) auto auto; align-items: center; gap: var(--g1); }
+.ts-points li.is-linked { border-radius: var(--r); background: var(--fill-2); }
+.ts-points .ui-field { gap: 4px; padding: 0 6px; }
+.ts-sizes { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--g1); }
+.ts-sizes .ui-btn { flex-direction: column; justify-content: flex-end; gap: 4px; height: 56px; padding: 8px; font-size: 12px; line-height: 16px; }
+
+/* ---------- Prompt ---------- */
+.st-bar { position: relative; display: flex; align-items: center; gap: var(--g1); transition: box-shadow 180ms; }
+.st-bar input { flex: 1; min-width: 0; height: var(--c-l); padding: 0 12px; background: none; color: var(--t1); font: inherit; font-size: 15px; text-overflow: ellipsis; outline: none; }
+.st-bar input::placeholder { color: var(--t3); }
+.st-bar input:read-only { cursor: default; }
+.st-pen { display: none; }
+.st-keyhint { display: none; align-items: center; gap: 6px; flex: none; color: var(--t3); font-size: 12px; white-space: nowrap; }
+.st-keyhint kbd { display: inline-grid; place-items: center; height: 20px; padding: 0 6px; border-radius: var(--r-s); background: var(--fill-2); color: var(--t1); font: inherit; }
+@media (min-width: 1100px) and (pointer: fine) {
+  .st-bar:has(input:focus:placeholder-shown:not([data-quick])) .st-keyhint { display: flex; }
+}
+/* Always as tall as a small button, so the paper doesn't move when a hint comes and goes */
+.st-status { display: flex; align-items: center; justify-content: safe center; gap: var(--g1); min-height: var(--c-s); margin: 0; overflow-x: auto; scrollbar-width: none; white-space: nowrap; color: var(--t2); font-size: 12px; line-height: 16px; }
+.st-status > .st-idea:first-of-type { margin-left: 4px; }
+/* An error is shown whole, as the service wrote it */
+.st-status.is-error { white-space: normal; color: var(--danger); }
+.st-status svg { flex: none; }
+/* Talking: Claude's quick write or the browser's own, one look for both */
+.st-bar:has(input[data-quick="listening"]), .st-bar:has(.st-mic[aria-pressed="true"]) { box-shadow: 0 0 0 1px var(--knob), 0 0 0 4px rgb(91 75 255 / 0.18); }
+.st-bar:has(input[data-quick="listening"])::after, .st-bar:has(.st-mic[aria-pressed="true"])::after { content: ""; position: absolute; left: 16px; right: 16px; bottom: 0; height: 2px; border-radius: 1px; background: var(--knob); animation: st-breathe 1.4s ease-in-out infinite; }
+.st-bar:is(:has(input[data-quick]), :has(.st-mic[aria-pressed="true"])) input::placeholder { color: var(--knob-text); }
+.st-bar:has(input[data-quick="writing"]) { box-shadow: 0 0 0 1px rgb(91 75 255 / 0.5); overflow: hidden; }
+.st-bar:has(input[data-quick="writing"])::after { content: ""; position: absolute; left: 0; bottom: 0; width: 30%; height: 2px; background: var(--knob); animation: st-write 1.2s linear infinite; }
+@keyframes st-breathe { 0%, 100% { transform: scaleX(0.15); } 50% { transform: scaleX(1); } }
+@keyframes st-write { from { left: -30%; } to { left: 100%; } }
+/* The browser's own listening: the microphone becomes a live knob */
+.st-mic-live { width: 12px; height: 12px; background: var(--knob); animation: st-listen 1.1s ease-in-out infinite alternate; }
+@keyframes st-listen { from { border-radius: 50%; box-shadow: 0 0 0 0 rgb(91 75 255 / 0.45); } to { border-radius: 2px; transform: rotate(45deg); box-shadow: 0 0 0 8px rgb(91 75 255 / 0); } }
+
+/* A tip opens away from the edge its button is at */
+[data-tip]::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 8px); left: 50%; translate: -50% 0; z-index: 10; opacity: 0; transition: opacity 120ms; }
+[data-tip]:hover::after { opacity: 1; transition-delay: 400ms; }
+[data-tip]:focus-visible::after { opacity: 1; transition-delay: 0ms; }
+[data-tip]:disabled::after { display: none; }
+.st-undo [data-tip]::after { bottom: auto; top: calc(100% + 8px); }
+.st-tools [data-tip]::after { bottom: auto; top: 50%; left: calc(100% + 16px); translate: 0 -50%; }
+:is(.ts-where, .ts-details, .ts-more, .st-status) [data-tip]::after { display: none; } /* these scroll, and would cut it off */
+@media (pointer: coarse) { [data-tip]::after { display: none; } }
+
+/* ---------- The art ---------- */
+.st-board > svg { display: block; width: 100%; height: 100%; border-radius: inherit; }
+.st-board.is-sizing { background: none; box-shadow: none; }
+.st-board.is-sizing > svg { border-radius: 0; }
+.st-over, .st-draw, .st-draw svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.st-board > .st-over { overflow: visible; pointer-events: none; }
+.st-over .ts-knob, .st-over .st-frame circle, .ts-add-point { pointer-events: auto; }
+.st-over .st-frame rect { pointer-events: none; }
+.st-draw { cursor: crosshair; touch-action: none; }
+.st-draw svg { overflow: visible; }
+.st-field { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.st-layer { cursor: pointer; outline: none; }
+.st-layer:hover { filter: drop-shadow(0 0 0.75px var(--knob)) drop-shadow(0 0 4px rgb(91 75 255 / 0.45)); }
+.st-layer.is-chosen, .st-layer:focus-visible { filter: drop-shadow(0 0 1px var(--knob)) drop-shadow(0 0 4px rgb(91 75 255 / 0.7)); }
+.st-layer.is-chosen { cursor: move; }
+.st-marquee { fill: rgb(91 75 255 / 0.08); stroke: var(--knob); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.st-stage:has(.st-marquee) { user-select: none; }
+.st-stage:has(.st-marquee) .st-layer:hover:not(.is-chosen) { filter: none; }
+.st-preview { cursor: move; }
+.st-preview.is-arriving { pointer-events: none; }
+.st-board :focus:not(:focus-visible) { outline: none; }
+
+
+/* Knobs on the art: a soft lift, a grip ring when held, a click at each whole number */
+.ts-knob { filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.25)); }
+.ts-knurl { animation: st-fade 120ms ease-out; }
+.ts-detent { transform-origin: 0 0; animation: st-detent 140ms ease-out; }
+@keyframes st-fade { from { opacity: 0; } }
+@keyframes st-detent { 50% { transform: scale(1.15); } }
+.ts-knob.is-linked { filter: drop-shadow(0 0 2px var(--knob)) drop-shadow(0 0 12px rgb(91 75 255 / 0.9)); }
+.ts-add-point { fill: #fff; stroke: var(--knob); stroke-width: 2; vector-effect: non-scaling-stroke; opacity: 0.6; cursor: copy; }
+.ts-add-point:hover { opacity: 1; }
+.st-board .ts-knob text { user-select: none; }
+@media (pointer: coarse) { .ts-knob .ts-hit { r: 34px; } }
+/* Inside a part, the rest steps back and the knobs arrive with the view. */
+.st-layer, .st-preview [data-part] { transition: opacity 240ms; }
+.st-board[data-inside] .st-layer { opacity: 0.22; pointer-events: none; }
+.st-preview [data-faded] { opacity: 0.22; }
+.st-preview [data-part]:not(:only-child) { cursor: zoom-in; }
+.st-preview [data-part]:not(:only-child):not([data-backdrop]):hover { filter: drop-shadow(0 0 0.75px var(--knob)) drop-shadow(0 0 4px rgb(91 75 255 / 0.45)); }
+.st-board[data-inside] .st-preview [data-part]:not([data-faded]) { cursor: default; filter: none; }
+.st-board[data-flying] .st-handles { visibility: hidden; }
+.st-board[data-flying] .st-handles * { pointer-events: none; animation: none; }
+.st-part-tag { position: absolute; top: 0; left: 0; z-index: 4; white-space: nowrap; }
+.st-part-tag:empty { display: none; }
+
+/* Before the first step: what this is, on the paper itself */
+.st-empty { position: absolute; inset: 0; container-type: size; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 8%; text-align: center; pointer-events: none; animation: st-fade 200ms ease-out; }
+.st-empty h2 { display: flex; flex-direction: column; max-width: 14ch; font-size: clamp(20px, 8cqmin, 40px); line-height: 1.1; font-weight: 600; letter-spacing: -0.03em; }
+.st-empty h2 span + span { color: var(--paper-grey); }
+.st-empty p { max-width: 36ch; color: var(--paper-muted); font-size: 15px; line-height: 20px; }
+.st-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
+/* The same button, on white */
+.st-chips .ui-btn { background: rgb(11 11 14 / 0.05); color: var(--paper-ink); pointer-events: auto; }
+.st-chips .ui-btn:hover { background: rgb(11 11 14 / 0.1); }
+.st-chips .ts-glyph { fill: var(--knob); }
+@container (max-height: 300px) { .st-empty-mark, .st-empty p { display: none; } }
+
+/* ---------- Compare: options side by side where the paper was ---------- */
+.st-compare-layer { position: absolute; inset: 0; display: flex; align-items: safe center; justify-content: center; overflow: auto; scrollbar-width: none; }
+.st-compare-layer:empty { display: none; }
+.st-art:has(.st-compare-layer:not(:empty)) .st-board { visibility: hidden; }
+/* As large as fits both ways, leaving room under the art for a label and a note. Out by their padding, so the art meets the block's edges. */
+.ts-compare { margin-inline: -8px; display: grid; grid-template-columns: repeat(var(--n), minmax(0, calc(max(120px, 100cqh - 84px) * var(--ratio) + 16px))); justify-content: center; width: calc(100% + 16px); }
+.ts-option { display: flex; flex-direction: column; padding: 8px; border-radius: var(--r-l); color: var(--t1); text-align: left; cursor: pointer; transition: background-color 120ms; }
+.ts-option:hover:not(:disabled, .is-waiting) { background: var(--fill); }
+.ts-option:disabled { cursor: progress; animation: ts-breathe 1.5s ease-in-out infinite; }
+.ts-option-art { width: 100%; aspect-ratio: var(--ratio); margin-bottom: 8px; border-radius: 4px; }
+.ts-option-label { font-weight: 600; }
+.ts-option-note { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--t2); font-size: 12px; line-height: 16px; }
+.ts-option.is-waiting { cursor: default; }
+.ts-bone { width: 50%; height: 8px; border-radius: 4px; }
+
+/* ---------- Waiting: one sweep of light shared by words and empty tiles ---------- */
+.ts-busy { color: transparent; background: linear-gradient(100deg, var(--t2) 35%, var(--knob-text) 50%, var(--t2) 65%) 100% 0 / 250% 100%; background-clip: text; animation: ts-sweep 1.5s linear infinite; }
+.ts-busy .pip-face { display: inline; margin-right: 8px; vertical-align: -3px; }
+.pip-face { flex: none; overflow: visible; }
+.ts-bone, .ts-option.is-waiting .ts-option-art { background: linear-gradient(100deg, var(--surface) 35%, #2a2a31 50%, var(--surface) 65%) 100% 0 / 250% 100%; animation: ts-sweep 1.5s linear infinite; }
+@keyframes ts-sweep { to { background-position: -50% 0; } }
+@keyframes ts-breathe { 50% { opacity: 0.85; } }
+/* The placeholder stays until the real header is here, in the same place */
+.st-card-wrap:has(.ts-card) ~ .is-placeholder { display: none; }
+.is-placeholder .ts-card-title::before { content: "\201C"; }
+.is-placeholder .ts-card-title::after { content: "\201D"; }
+/* Shapes settle in as they arrive; then the knobs spring up one after another, ready to drag */
+.st-preview.is-arriving > * { animation: st-arrive 0.45s var(--ease-out) backwards; }
+@keyframes st-arrive { from { opacity: 0; filter: blur(14px); } }
+.st-handles .ts-knob { transform-box: fill-box; transform-origin: center; animation: st-pop 0.5s var(--spring) backwards; }
+.st-handles > :nth-child(2) .ts-knob, .st-handles .ts-knob:nth-child(2) { animation-delay: 70ms; }
+.st-handles > :nth-child(3) .ts-knob, .st-handles .ts-knob:nth-child(3) { animation-delay: 140ms; }
+.st-handles > :nth-child(4) .ts-knob, .st-handles .ts-knob:nth-child(4) { animation-delay: 210ms; }
+.st-handles > :nth-child(n + 5) .ts-knob, .st-handles .ts-knob:nth-child(n + 5) { animation-delay: 280ms; }
+@keyframes st-pop { from { opacity: 0; transform: scale(0); } }
+
+/* ---------- Pip: the knob that hands you the tool. Ink and white while it works; violet only when it listens or becomes a knob ---------- */
+.st-pip { position: absolute; inset: 0; pointer-events: none; z-index: 3; overflow: hidden; }
+.st-pip > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.st-pip .pip-fill { fill: var(--paper-ink); stroke: #fff; transition: fill 200ms, stroke 200ms; }
+.st-pip[data-tone="lit"] .pip-fill { fill: var(--knob); }
+.st-pip[data-tone="asleep"] .pip-fill { fill: #2a2a31; stroke: var(--t2); }
+.st-pip .pip-glint { opacity: 0.35; }
+.st-pip[data-tone="lit"] .pip-glint { opacity: 0.45; }
+.st-pip[data-tone="asleep"] .pip-glint { opacity: 0; }
+.st-pip .pip-pupils { fill: var(--paper-ink); }
+.st-pip .pip-rail { fill: none; stroke: var(--paper-grey); stroke-linecap: round; }
+.st-pip .pip-frame { fill: none; stroke: rgba(11, 11, 14, 0.4); stroke-width: 1.5; stroke-dasharray: 6 5; transition: opacity 160ms; }
+.st-pip .pip-squash { transform-box: fill-box; transform-origin: center; }
+.st-pip .pip-knurl { stroke: var(--paper-grey); stroke-width: 1.5; stroke-linecap: round; opacity: 0; transition: opacity 200ms; }
+.st-pip:is([data-mode="knobs"], [data-mode="rework"], [data-mode="listening"]) .pip-knurl { opacity: 1; animation: pip-spin 0.6s linear infinite; }
+.st-pip[data-mode="rework"] .pip-knurl { animation-direction: reverse; }
+.st-pip[data-mode="listening"] .pip-knurl { animation: none; }
+.st-pip[data-mode="listening"] .pip-squash { animation: pip-breathe 1.4s ease-in-out infinite; }
+@keyframes pip-spin { to { rotate: 360deg; } }
+@keyframes pip-breathe { 50% { scale: 1.06; } }
+.st-pip-tag { position: absolute; top: 0; left: 0; padding: 4px 8px; border-radius: var(--r-s); background: var(--ground); box-shadow: 0 0 0 1px var(--line); color: var(--t1); font-size: 12px; line-height: 16px; white-space: nowrap; opacity: 0; transition: opacity 160ms; }
+.st-pip-tag[data-on] { opacity: 1; }
+.st-pip-tag.is-error { color: var(--danger); }
+/* The hand-off: knobs wait, hidden, until Pip taps each one. */
+.st-root[data-tour] .st-handles .ts-knob:not(.is-dropped) { animation: none; opacity: 0; }
+.st-handles .ts-knob.is-dropped { animation-delay: 0ms; }
+
+
+/* ---------- Tablet ---------- */
+@media (max-width: 1279px) { .st-root { --rail: 200px; } }
+
+/* ---------- Phone: the same four things, one under the other. The card's place is below the paper ---------- */
+@media (max-width: 899px) {
+  .st-root { grid-template-columns: minmax(0, 1fr); grid-template-rows: 52px minmax(0, 1fr); }
+  .st-steps { flex-direction: row; align-items: center; padding: 0 8px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .st-brand { display: contents; }
+  .st-word, .st-label, .st-canvas > span, .st-export span { display: none; }
+  .st-mark { order: 0; width: 24px; height: 24px; margin: 0 4px 0 8px; }
+  .st-steps .st-canvas { order: 1; display: flex; justify-content: center; width: 44px; padding: 0; }
+  .st-steps ol { order: 2; flex: 1; scrollbar-width: none; mask-image: linear-gradient(to right, transparent, #000 var(--fade-a), #000 calc(100% - var(--fade-b)), transparent); animation: ui-fade linear both; animation-timeline: scroll(self inline); flex-direction: row; align-items: center; min-width: 0; }
+  .st-steps ol li { flex: none; }
+  .st-steps .st-step { width: auto; max-width: 160px; }
+  .st-undo { order: 3; margin: 0; gap: 0; }
+  .st-export { order: 4; width: 44px; margin: 0; padding: 0; background: none; }
+
+  .st-main { --slot: 156px; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto; gap: 8px; padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); }
+  .st-main > * { --block: 100%; }
+  .st-stage { grid-area: 1 / 1; padding: 0; grid-template-rows: auto minmax(0, 1fr); gap: 8px; }
+  .st-stage.has-card { grid-template-rows: auto minmax(0, 1fr) var(--slot); }
+  .st-main:has(.ts-sizes) { --slot: 232px; }
+  .ui-tools.st-tools { grid-area: 2 / 1; display: none; flex-direction: row; justify-self: center; }
+  .ui-tools.st-tools[data-open] { display: flex; }
+  .ui-tools.st-tools .is-after-gap { margin: 0 0 0 9px; }
+  .ui-tools.st-tools .is-after-gap::before { left: -7px; right: auto; top: 8px; bottom: 8px; width: 1px; height: auto; }
+  .st-ask { grid-area: 3 / 1; width: 100%; }
+  .st-art, .st-art.is-fresh { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  .st-board { width: min(100cqw, 100cqh * var(--ratio)); }
+  .st-card-wrap { display: contents; }
+  .ts-bar { grid-row: 1; height: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--c) var(--c-s) var(--c); }
+  .ts-actions { grid-area: 3 / 1; }
+  .ts-actions .ui-btn { flex: 0 1 auto; padding: 0 10px; }
+  .ts-actions .ts-apply { flex: 1 1 0; max-width: none; }
+  .ts-progress li:not(.is-now) { display: none; }
+  .ts-details, .ts-more { position: static; grid-row: 3; align-self: start; width: auto; max-height: 100%; }
+  .ts-leader { display: none; }
+  .st-main:has(.has-card) .st-pip[data-mode="asleep"] { opacity: 0; } /* asleep, Pip makes room for the card */
+  .st-pip-tag.is-error { display: none; } /* the whole message is right under the prompt */
+
+  .st-pen { display: inline-flex; }
+  .st-bar input { padding: 0 8px; font-size: 16px; }
+  .st-bar button[type="submit"] { width: 44px; padding: 0; }
+  .st-bar button[type="submit"] span { display: none; }
+  .ts-compare { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; width: 100%; }
+  .st-compare-layer { align-items: flex-start; }
+}
+/* Short: the ideas wait until the tool is put down, so the paper stays worth looking at */
+@media (max-width: 899px) and (orientation: portrait) and (max-height: 740px) {
+  .st-main { --slot: 108px; }
+  .st-main:has(.ts-sizes) { --slot: 156px; }
+  .st-main:has(.has-card) .st-status:not(.is-error) { display: none; }
+}
+/* Its keyboard is up, for a number in the card: the prompt and what was assumed make room */
+@media (max-width: 559px) and (max-height: 560px) {
+  .st-main:has(:is(.ts-details, .ts-more) input:focus) .st-ask, .ts-about { display: none; }
+  .ts-bar { grid-template-rows: var(--c) var(--c); }
+  .ts-actions { grid-row: 2; }
+  .st-stage.has-card { grid-template-rows: auto minmax(0, 1fr) fit-content(108px); }
+}
+/* Wider than tall: the art on the left, everything else in a column on the right. A phone on its side, a small window, or a large one zoomed in. */
+@media (min-width: 560px) and (max-width: 899px) and (orientation: landscape) {
+  .st-main { grid-template-columns: minmax(0, 1fr) min(320px, 50%); grid-template-rows: auto minmax(0, 1fr) auto auto; }
+  .st-stage, .st-stage.has-card { grid-area: 1 / 1 / -1 / -1; grid-template: subgrid / subgrid; }
+  .st-art { grid-area: 1 / 1 / -1 / 2; }
+  .ts-bar { grid-area: 1 / 2; }
+  .ts-details, .ts-more { grid-area: 2 / 2; }
+  .ui-tools.st-tools { grid-area: 3 / 2; }
+  .st-ask { grid-area: 4 / 2; z-index: 2; }
+}
+@media (min-width: 560px) and (max-width: 899px) and (max-height: 500px) {
+  .st-root { --c-s: 28px; --c: 36px; grid-template-rows: 44px minmax(0, 1fr); }
+  .st-status:not(.is-error) { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ts-busy, .ts-bone, .ts-option, .ts-option .ts-option-art, .st-preview > *, .st-handles .ts-knob, .st-mic-live, .ts-knurl, .ts-detent, .ts-bar, .ts-details, .ts-more, .st-empty, .is-making .st-num i { animation: none !important; }
+  .ts-busy { color: var(--t2); background: none; }
+  .st-pip, .st-pip * { animation: none !important; transition: none !important; }
+  .st-bar::after { animation: none !important; transform: none !important; }
+  .st-bar:has(input[data-quick="writing"])::after { left: 35%; }
+  .st-board, .ts-fold svg, .ts-points summary svg, .st-layer, .st-preview [data-part] { transition: none; }
+}

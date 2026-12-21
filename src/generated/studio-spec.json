@@ -1,0 +1,3807 @@
+{
+  "root": "Reply",
+  "components": {
+    "Reply": {
+      "signature": "Reply(ui: Tool | Compare | Canvas | Draw, next?: string[], step?: \"change\" | \"next\")",
+      "description": "The whole reply: ui is a Compare whenever the person wants to see more than one version (options, styles, ideas, alternatives, which looks better), even of one part; a Canvas to change the artboard's size or ratio; a Draw when they ask to draw by hand; otherwise a Tool to make or change one part. next holds the 2 or 3 parts to build after this one, in order, each a short request in the person's words. step is only for when a tool is open: \"next\" when ui is about another part, so the open one is kept as its own layer; \"change\" when ui is the open part, revised."
+    },
+    "Tool": {
+      "signature": "Tool(title: string, hint: string, shapes: (Circle | Ellipse | Rect | Line | Path | Shape | Text | Bar | Group | Cut | Radial | RadialLabels | Mirror | Repeat | Along | Backdrop | Show)[], handles: (PointHandle | PointsHandle | RadiusHandle | AngleHandle | LengthHandle | WidthHandle | CountHandle | Show)[], panel?: (Slider | SegmentedControl | Swatches | TextField | FollowTime)[], apply: string, assumed?: Assumed[])",
+      "description": "One tool for one step: one part of the drawing, which becomes one layer. title names that part (1 to 3 words); hint says what can be shaped, in one short sentence. shapes are the live preview of what Apply adds to the drawing and must read the same $variables the handles write. handles go on the artboard where they act. panel holds what cannot be dragged on the art (colour, style, words), at most 3 controls. apply is the button label, a verb phrase like \"Add ticks\". assumed lists up to 3 choices you made that the request left open."
+    },
+    "Assumed": {
+      "signature": "Assumed(says: string, value: any)",
+      "description": "One choice you made that the request left open. says names it in 1 to 4 plain words (\"12 teeth\", \"Dark grey\"); value is the one bare $variable that holds it, which a handle or a panel control changes."
+    },
+    "Compare": {
+      "signature": "Compare(title: string, hint: string, tool: Tool, options: Option[])",
+      "description": "Shows 2 to 4 options side by side, each previewed on the person's drawing. tool is ONE Tool, written as its own statement (tool = Tool(...)) and passed by name, whose $variables cover every option; each Option sets some of them. The person picks one and then fine-tunes it with that Tool. Use when they ask for options, alternatives or variations to compare."
+    },
+    "Option": {
+      "signature": "Option(label: string, values: Record<string, any>, note?: string)",
+      "description": "One choice in a Compare: a short label and the values it gives the Tool's $variables, written without the $ (e.g. {style: \"dots\", size: 60}). note says in a few words what sets it apart."
+    },
+    "Canvas": {
+      "signature": "Canvas(width: number, height: number)",
+      "description": "Resizes the artboard itself. width and height are the new size to start from (100 to 4000), worked out from the canvas size sent with the request: \"longer\" or \"wider\" grows one side, a ratio like 16:9 keeps the shorter side. The person fine-tunes it by dragging the edges or typing. Use for any request about the canvas, artboard, page, format or aspect ratio."
+    },
+    "Draw": {
+      "signature": "Draw(with: \"pen\" | \"pencil\" | \"rectangle\" | \"ellipse\" | \"line\" | \"text\")",
+      "description": "Hands over a plain drawing tool so the person draws the shape themselves: pen (points and curves), pencil (freehand), rectangle, ellipse, line or text. Use only when they ask for the instrument, or to draw, sketch or trace by hand (\"give me a pen\", \"let me draw it\"), not when they name a subject to make."
+    },
+    "Circle": {
+      "signature": "Circle(cx: number, cy: number, r: number, fill?: string, stroke?: string, strokeWidth?: number)",
+      "description": "Circle at cx,cy with radius r. Filled black unless fill/stroke are set; give fill \"none\" plus a stroke for a ring."
+    },
+    "Ellipse": {
+      "signature": "Ellipse(cx: number, cy: number, rx: number, ry: number, fill?: string, stroke?: string, strokeWidth?: number)",
+      "description": "Ellipse at cx,cy with horizontal radius rx and vertical radius ry."
+    },
+    "Rect": {
+      "signature": "Rect(x: number, y: number, width: number, height: number, rx?: number, fill?: string, stroke?: string, strokeWidth?: number)",
+      "description": "Rectangle; rx rounds the corners."
+    },
+    "Line": {
+      "signature": "Line(x1: number, y1: number, x2: number, y2: number, stroke?: string, strokeWidth?: number, cap?: \"round\" | \"butt\" | \"square\")",
+      "description": "Straight stroke. cap \"butt\" gives square ends, the default \"round\" gives rounded ends."
+    },
+    "Path": {
+      "signature": "Path(d: string, fill?: string, stroke?: string, strokeWidth?: number)",
+      "description": "Any outline as SVG path data d."
+    },
+    "Shape": {
+      "signature": "Shape(points: number[][], closed?: boolean, smooth?: boolean, fill?: string, stroke?: string, strokeWidth?: number)",
+      "description": "An outline through points [[x,y], ...]: closed makes a filled shape, smooth curves it through the points. A point may carry its own curve handle, [x, y, dx, dy]; [x, y, 0, 0] is a sharp corner. Bind points to a $variable and give it a PointsHandle so the person shapes it by hand. For leaves, blobs, mountains, letters, any free form."
+    },
+    "Text": {
+      "signature": "Text(x: number, y: number, text: string, size?: number, fill?: string, weight?: number, font?: \"sans\" | \"serif\" | \"mono\" | \"condensed\")",
+      "description": "Text centred on x,y. weight 400 to 900; font \"sans\", \"serif\", \"mono\" or \"condensed\"."
+    },
+    "Bar": {
+      "signature": "Bar(cx: number, cy: number, angle: number, length: number, width: number, tail?: number, tipWidth?: number, fill?: string)",
+      "description": "A bar pointing from a pivot cx,cy at angle (degrees clockwise from 12 o'clock): length in front of the pivot, tail behind it, width at the pivot, tipWidth at the far end (smaller tapers it). For hands, needles, spokes, rays."
+    },
+    "Group": {
+      "signature": "Group(children: (Circle | Ellipse | Rect | Line | Path | Shape | Text | Bar)[], transform?: string, opacity?: number)",
+      "description": "Shapes moved together; transform like \"rotate(30 500 500)\" or \"translate(10 0)\"."
+    },
+    "Cut": {
+      "signature": "Cut(shapes: (Circle | Ellipse | Rect | Line | Path | Shape | Text | Bar | Group)[], holes: (Circle | Ellipse | Rect | Line | Path | Shape | Text | Bar | Group)[])",
+      "description": "Draws shapes with holes cut clean through them wherever a shape in holes covers them, like Illustrator's minus front: a crescent (a circle with an offset circle cut out), a ring, windows, a keyhole, a bite. What is behind shows through the holes; the holes' own colours do not matter."
+    },
+    "Radial": {
+      "signature": "Radial(count: number, cx: number, cy: number, children: (Circle | Ellipse | Rect | Line | Path | Shape | Text | Bar | Group | Cut)[], skipEvery?: number, startAngle?: number)",
+      "description": "Repeats its children count times around cx,cy, evenly, like Illustrator's rotate-copies: petals, spokes, gear teeth, rays, ticks. Draw the children once at the 12 o'clock position. skipEvery leaves out every Nth copy (count 60 with skipEvery 5 leaves a gap every 5th). startAngle turns the whole ring."
+    },
+    "Mirror": {
+      "signature": "Mirror(axis: \"vertical\" | \"horizontal\", at: number, children: (Circle | Ellipse | Rect | Line | Path | Shape | Text | Bar | Group | Cut | Radial)[])",
+      "description": "Draws its children and their mirror image across a line: axis \"vertical\" flips across x = at (left-right symmetry), \"horizontal\" across y = at. Draw one half; the other follows every edit."
+    },
+    "Repeat": {
+      "signature": "Repeat(count: number, dx: number, dy: number, children: (Circle | Ellipse | Rect | Line | Path | Shape | Text | Bar | Group | Cut)[])",
+      "description": "Repeats its children count times in a line, each copy moved dx,dy further. For stripes, rows of dots, fences, steps."
+    },
+    "Along": {
+      "signature": "Along(points: number[][], count: number, children: (Circle | Ellipse | Rect | Line | Path | Shape | Text | Bar | Group | Cut)[], turn?: boolean)",
+      "description": "Repeats its children count times, evenly spaced along the smooth line through points [[x,y], ...]: birds on a flight path, beads, footprints, trees along a ridge, stitches. Draw the children once around 0,0. turn true makes each copy face along the line (drawn pointing right). Use this, not one shape per point, whenever things follow a line the person drew."
+    },
+    "Backdrop": {
+      "signature": "Backdrop(fill: string, top?: number, bottom?: number)",
+      "description": "A band of colour across the whole artboard that always reaches its edges, even after the canvas is resized. Leave out top or bottom to run to that edge: Backdrop($sky) covers everything, Backdrop($sea, $horizon) fills from $horizon down. For backgrounds, skies, sea, ground and floors; never use a Rect for those."
+    },
+    "RadialLabels": {
+      "signature": "RadialLabels(labels: string[], cx: number, cy: number, r: number, size?: number, fill?: string, weight?: number, font?: \"sans\" | \"serif\" | \"mono\" | \"condensed\")",
+      "description": "Upright labels spaced evenly round a circle of radius r, the first at 12 o'clock, then clockwise. For numerals, compass points, labels round a badge."
+    },
+    "Show": {
+      "signature": "Show(when: boolean, children: (Circle | Ellipse | Rect | Line | Path | Shape | Text | Bar | Group | Cut | Radial | RadialLabels | Mirror | Repeat | Along | Backdrop | PointHandle | PointsHandle | RadiusHandle | AngleHandle | LengthHandle | WidthHandle | CountHandle)[])",
+      "description": "Draws its children only while when is true, e.g. Show($style == \"dots\", [...]). Gate each style's shapes with one, and its handles with another of the same condition, so switching style really swaps what is drawn and what can be dragged."
+    },
+    "PointHandle": {
+      "signature": "PointHandle(x: $binding<number>, y: $binding<number>, label?: string)",
+      "description": "Drag to move a point; binds x and y to $variables. Give one of them a plain number to let it move along one line only. Snaps to the artboard centre (500,500) when close."
+    },
+    "PointsHandle": {
+      "signature": "PointsHandle(points: $binding<number[][]>, label?: string)",
+      "description": "A knob on every point of a $variable list [[x,y], ...]: drag any point to reshape; points can be added, removed and curved. Pair with Shape(points) so a free form is shaped by hand."
+    },
+    "RadiusHandle": {
+      "signature": "RadiusHandle(r: $binding<number>, cx: number, cy: number, label?: string, min?: number, max?: number, at?: number)",
+      "description": "Drag outward or inward to set a radius around cx,cy; binds r to a $variable. at is where the knob sits on the circle (degrees, default 135)."
+    },
+    "AngleHandle": {
+      "signature": "AngleHandle(angle: $binding<number>, cx: number, cy: number, distance: number, label?: string, snap?: number)",
+      "description": "Drag around cx,cy to set an angle (degrees clockwise from 12 o'clock); binds angle to a $variable. The knob sits distance from the centre. snap rounds to steps (6 for minute marks, 30 for hours). When a LengthHandle sits on the same tip, put this knob part way along (distance about 0.6 of the length) so the two never overlap."
+    },
+    "LengthHandle": {
+      "signature": "LengthHandle(length: $binding<number>, cx: number, cy: number, angle: number, label?: string, min?: number, max?: number)",
+      "description": "Drag along a direction to set a length measured from cx,cy at angle; binds length to a $variable. For hand length, tick length, how far something reaches. To measure inward from an edge, put cx,cy on the edge and point angle at the centre (180 at 12 o'clock)."
+    },
+    "WidthHandle": {
+      "signature": "WidthHandle(width: $binding<number>, cx: number, cy: number, angle: number, label?: string, min?: number, max?: number)",
+      "description": "Drag an edge to set a width or thickness centred on cx,cy; binds width to a $variable. angle is the direction the width runs (0 is up and down, 90 is side to side). Put cx,cy on the middle of the part itself: a rim drawn as a stroke at radius $r is WidthHandle($rim, 500, 500 - $r, 0), a petal pointing up is WidthHandle($w, 500, 500 - $len * 0.6, 90)."
+    },
+    "CountHandle": {
+      "signature": "CountHandle(count: $binding<number>, cx: number, cy: number, r: number, min: number, max: number, label?: string)",
+      "description": "A dial on a ring of radius r round cx,cy: drag along the ring to set how many (min to max); binds count to a $variable. For how many ticks, petals, spokes."
+    },
+    "Swatches": {
+      "signature": "Swatches(value: $binding<string>, colors: string[], label?: string)",
+      "description": "Pick a colour from 2 to 6 swatches, or any other with the colour picker beside them; \"none\" is no paint. Binds value to a $variable."
+    },
+    "TextField": {
+      "signature": "TextField(value: $binding<string>, label?: string)",
+      "description": "A box to type words into; binds value to a $variable. Use one whenever the drawing has wording the person may want to change."
+    },
+    "FollowTime": {
+      "signature": "FollowTime(hourAngle: $binding<number>, minuteAngle: $binding<number>, secondAngle: $binding<number>, label?: string, on?: boolean)",
+      "description": "A switch that sets hour, minute and second angle $variables (degrees) to the current time, ticking while on. Only for things that show the time. on = true starts it on: use that when they ask for the time now."
+    },
+    "Slider": {
+      "signature": "Slider(value: $binding<number>, min: number, max: number, step?: number, label?: string, unit?: string, marks?: {value: number, label: string}[])",
+      "description": "Shows label and value; unit like \"%\" or \"$\" formats the value."
+    },
+    "SegmentedControl": {
+      "signature": "SegmentedControl(value: $binding<string>, options: (string | {value: string, label: string})[], block?: boolean)",
+      "description": "2 to 4 short choices in a row."
+    }
+  },
+  "componentGroups": [
+    {
+      "name": "Reply",
+      "components": [
+        "Reply",
+        "Tool",
+        "Assumed",
+        "Compare",
+        "Option",
+        "Canvas",
+        "Draw"
+      ]
+    },
+    {
+      "name": "Shapes (preview)",
+      "components": [
+        "Circle",
+        "Ellipse",
+        "Rect",
+        "Line",
+        "Path",
+        "Shape",
+        "Text",
+        "Bar",
+        "Group",
+        "Cut",
+        "Radial",
+        "Mirror",
+        "Repeat",
+        "Along",
+        "Backdrop",
+        "RadialLabels",
+        "Show"
+      ]
+    },
+    {
+      "name": "Handles (on the artboard)",
+      "components": [
+        "PointHandle",
+        "PointsHandle",
+        "RadiusHandle",
+        "AngleHandle",
+        "LengthHandle",
+        "WidthHandle",
+        "CountHandle"
+      ]
+    },
+    {
+      "name": "Panel",
+      "components": [
+        "Slider",
+        "SegmentedControl",
+        "Swatches",
+        "TextField",
+        "FollowTime"
+      ]
+    }
+  ],
+  "functions": {
+    "Append": {
+      "signature": "Append(list: any[], item: any) → any[]",
+      "description": "Copy of the list with item added at the end"
+    },
+    "Prepend": {
+      "signature": "Prepend(list: any[], item: any) → any[]",
+      "description": "Copy of the list with item added at the start"
+    },
+    "Concat": {
+      "signature": "Concat(list: any[], more: any[]) → any[]",
+      "description": "Joins two lists"
+    },
+    "Remove": {
+      "signature": "Remove(list: any[], field: string, value: any) → any[]",
+      "description": "Copy without the items whose field equals value; field \"\" compares the items themselves"
+    },
+    "RemoveAt": {
+      "signature": "RemoveAt(list: any[], index: number) → any[]",
+      "description": "Copy without the item at index (0-based; negative counts from the end)"
+    },
+    "Update": {
+      "signature": "Update(list: any[], field: string, value: any, setField: string, setValue: any) → any[]",
+      "description": "Copy where items whose field equals value get setField set to setValue"
+    },
+    "Toggle": {
+      "signature": "Toggle(list: any[], item: any) → any[]",
+      "description": "Adds item if missing, removes it if present (a set of strings or numbers)"
+    },
+    "Includes": {
+      "signature": "Includes(list: any[] | string, item: any) → boolean",
+      "description": "True if the list has item, or the text contains it"
+    },
+    "Find": {
+      "signature": "Find(list: any[], field: string, value: any) → any",
+      "description": "First item whose field equals value, or null"
+    },
+    "IndexOf": {
+      "signature": "IndexOf(list: any[], item: any) → number",
+      "description": "Index of item in the list, or -1"
+    },
+    "Take": {
+      "signature": "Take(list: any[], n: number) → any[]",
+      "description": "The first n items; a negative n takes the last n"
+    },
+    "Slice": {
+      "signature": "Slice(list: any[] | string, start: number, end?: number) → any[] | string",
+      "description": "Items, or characters of text, from start up to end (not included); negative counts from the end"
+    },
+    "Unique": {
+      "signature": "Unique(list: any[]) → any[]",
+      "description": "Distinct items in first-seen order"
+    },
+    "Reverse": {
+      "signature": "Reverse(list: any[]) → any[]",
+      "description": "Copy in reverse order"
+    },
+    "Range": {
+      "signature": "Range(start: number, end: number, step?: number) → number[]",
+      "description": "Numbers from start up to end (not included) by step (default 1), e.g. @Range(0, 3) is [0, 1, 2]"
+    },
+    "Pick": {
+      "signature": "Pick(list: any[]) → any",
+      "description": "A random item, or null for an empty list; draws anew each time, so call it inside @Set"
+    },
+    "Shuffle": {
+      "signature": "Shuffle(list: any[]) → any[]",
+      "description": "Copy in random order; call it inside @Set"
+    },
+    "Flatten": {
+      "signature": "Flatten(list: any[]) → any[]",
+      "description": "One list from a list of lists, e.g. [[1, 2], [3]] is [1, 2, 3]"
+    },
+    "Chunk": {
+      "signature": "Chunk(list: any[], size: number) → any[][]",
+      "description": "The list cut into lists of size items, e.g. for weeks of 7 days or pages"
+    },
+    "Pow": {
+      "signature": "Pow(base: number, exponent: number) → number",
+      "description": "base raised to exponent"
+    },
+    "Sqrt": {
+      "signature": "Sqrt(number: number) → number",
+      "description": "Square root; null for a negative number"
+    },
+    "Random": {
+      "signature": "Random(min: number, max: number, integer?: boolean) → number",
+      "description": "Random number from min to max (integer true: a whole number, max included); draws anew each time, so call it inside @Set"
+    },
+    "Clamp": {
+      "signature": "Clamp(number: number, min: number, max: number) → number",
+      "description": "number kept between min and max"
+    },
+    "Percent": {
+      "signature": "Percent(part: number, total: number) → number",
+      "description": "part / total * 100, e.g. @Percent(3, 4) is 75; 0 when total is 0"
+    },
+    "Lerp": {
+      "signature": "Lerp(a: number, b: number, t: number) → number",
+      "description": "The value a fraction t of the way from a to b"
+    },
+    "Allocate": {
+      "signature": "Allocate(total: number, weights: number[], decimals?: number) → number[]",
+      "description": "Splits total in proportion to weights, rounded to decimals (default 2), so the parts add up to exactly total, e.g. @Allocate(100, [1, 1, 1]) is [33.34, 33.33, 33.33]"
+    },
+    "Payment": {
+      "signature": "Payment(principal: number, rate: number, periods: number) → number",
+      "description": "Payment per period that repays principal over periods at rate percent per period, e.g. a 30-year loan at 6% a year: @Payment(300000, 6 / 12, 360)"
+    },
+    "Convert": {
+      "signature": "Convert(value: number, from: string, to: string) → number",
+      "description": "value from one unit to another: mm cm m km in ft yd mi; mg g kg oz lb st; ml l tsp tbsp floz cup pt qt gal (US); m/s km/h mph kn; m2 km2 ft2 ha acre; c f k"
+    },
+    "Format": {
+      "signature": "Format(value: number, kind?: \"number\" | \"currency\" | \"percent\" | \"compact\", decimals?: number, currency?: string) → string",
+      "description": "Number as text: \"number\" 12,345.6, \"currency\" $12,345.68 (currency is a code like \"EUR\"), \"percent\" 45 -> 45%, \"compact\" 1.2M ($1.2M with a currency)"
+    },
+    "Join": {
+      "signature": "Join(list: any[], sep?: string, field?: string) → string",
+      "description": "Joins the items (or their field) into text with sep (default \", \"), skipping nulls"
+    },
+    "Plural": {
+      "signature": "Plural(n: number, word: string, plural?: string) → string",
+      "description": "Count and word: @Plural(1, \"guest\") is \"1 guest\", 3 gives \"3 guests\"; plural defaults to word + \"s\""
+    },
+    "Pad": {
+      "signature": "Pad(value: string | number, length: number, char?: string) → string",
+      "description": "Pads the start of value to length with char (default \"0\"), e.g. 7 -> \"07\""
+    },
+    "Upper": {
+      "signature": "Upper(text: string) → string",
+      "description": "Text in upper case"
+    },
+    "Lower": {
+      "signature": "Lower(text: string) → string",
+      "description": "Text in lower case"
+    },
+    "Trim": {
+      "signature": "Trim(text: string) → string",
+      "description": "Text without spaces at the start and end"
+    },
+    "Capitalize": {
+      "signature": "Capitalize(text: string) → string",
+      "description": "Each word with a capital first letter, e.g. \"new york\" is \"New York\""
+    },
+    "Split": {
+      "signature": "Split(text: string, sep?: string) → string[]",
+      "description": "List of the parts of text between sep (default \",\"), each trimmed, empty parts dropped, e.g. @Split(\"a, b,,c\") is [\"a\", \"b\", \"c\"]"
+    },
+    "Replace": {
+      "signature": "Replace(text: string, find: string, replacement: string) → string",
+      "description": "Text with every find replaced by replacement"
+    },
+    "Duration": {
+      "signature": "Duration(seconds: number, style?: \"short\" | \"clock\") → string",
+      "description": "Seconds as text: \"short\" 1h 20m, 4m 05s, 45s (default); \"clock\" 1:20:00, 4:05"
+    },
+    "Default": {
+      "signature": "Default(value?: any, fallback: any) → any",
+      "description": "value, or fallback when value is null, \"\" or not a number, e.g. an empty number input: @Default($weight, 0)"
+    },
+    "MixColor": {
+      "signature": "MixColor(from: string, to: string, t: number) → string",
+      "description": "The hex color a fraction t of the way from one hex color to another, e.g. @MixColor(\"#ffffff\", \"#0285ff\", 0.5) for a heatmap or a tint"
+    },
+    "Now": {
+      "signature": "Now() → string",
+      "description": "The current date and time as an ISO string"
+    },
+    "Today": {
+      "signature": "Today() → string",
+      "description": "Today's date in the viewer's time zone, as \"YYYY-MM-DD\""
+    },
+    "FormatDate": {
+      "signature": "FormatDate(date: string | number, style?: \"date\" | \"short\" | \"long\" | \"weekday\" | \"month\" | \"time\" | \"datetime\" | \"iso\") → string",
+      "description": "A date as text: \"date\" Oct 9, 2026 (default), \"short\" Oct 9, \"long\" Friday, October 9, 2026, \"weekday\" Fri, \"month\" Oct 2026, \"time\" 9:30 PM, \"datetime\", \"iso\" 2026-10-09. Dates are \"YYYY-MM-DD\", ISO or a timestamp; \"time\" and \"datetime\" need a timestamp or an ISO date-time, as a plain date has no time"
+    },
+    "AddDays": {
+      "signature": "AddDays(date: string | number, days: number) → string",
+      "description": "The date days later (negative: earlier), as \"YYYY-MM-DD\""
+    },
+    "AddMonths": {
+      "signature": "AddMonths(date: string | number, months: number) → string",
+      "description": "The date months later (negative: earlier), kept within the month (Jan 31 + 1 is Feb 28), as \"YYYY-MM-DD\"; 12 months is a year"
+    },
+    "DaysBetween": {
+      "signature": "DaysBetween(from: string | number, to: string | number) → number",
+      "description": "Calendar days from one date to another (negative if to is earlier)"
+    },
+    "MonthsBetween": {
+      "signature": "MonthsBetween(from: string | number, to: string | number) → number",
+      "description": "Whole months from one date to another (negative if to is earlier); @Floor(@MonthsBetween(birthday, @Today()) / 12) is an age"
+    },
+    "StartOf": {
+      "signature": "StartOf(date: string | number, unit: \"week\" | \"month\" | \"year\") → string",
+      "description": "First day of the date's \"week\" (Monday), \"month\" or \"year\", as \"YYYY-MM-DD\""
+    },
+    "GroupBy": {
+      "signature": "GroupBy(rows: any[], key: string, field?: string, agg?: \"sum\" | \"avg\" | \"count\" | \"min\" | \"max\") → {key: string | number, value: number}[]",
+      "description": "One row per distinct key, in first-seen order; value is agg of field (default \"sum\"), or the row count without a field"
+    },
+    "Pivot": {
+      "signature": "Pivot(rows: any[], rowKey: string, colKey: string, field?: string, agg?: \"sum\" | \"avg\" | \"count\" | \"min\" | \"max\") → Record<string, string | number>[]",
+      "description": "One row per rowKey value, under key, with a column per colKey value holding agg of field, for stacked or grouped charts"
+    },
+    "Top": {
+      "signature": "Top(rows: any[], field: string, n: number, direction?: \"desc\" | \"asc\") → any[]",
+      "description": "The n rows with the largest field (\"asc\": the smallest)"
+    },
+    "Between": {
+      "signature": "Between(rows: any[], field: string, min?: any, max?: any) → any[]",
+      "description": "Rows whose field is from min to max, both included; compares numbers, dates by day (\"YYYY-MM-DD\", ISO or a timestamp), or text. Leave min or max null for an open end"
+    },
+    "Bucket": {
+      "signature": "Bucket(rows: any[], dateField: string, unit: \"day\" | \"week\" | \"month\", field?: string, agg?: \"sum\" | \"avg\" | \"count\" | \"min\" | \"max\") → {key: string | number, value: number}[]",
+      "description": "Rows per day, week (from Monday) or month of dateField, in date order, empty periods 0 for sum and count; key is \"YYYY-MM-DD\", or \"YYYY-MM\" for months"
+    },
+    "Cumulative": {
+      "signature": "Cumulative(rows: any[], field: string) → any[]",
+      "description": "Copy of the rows with field replaced by its running total (field \"\" for a list of numbers)"
+    },
+    "MovingAvg": {
+      "signature": "MovingAvg(rows: any[], field: string, window: number) → any[]",
+      "description": "Copy of the rows with field replaced by the average of its last window values (field \"\" for a list of numbers)"
+    },
+    "Change": {
+      "signature": "Change(current: number, previous: number) → number",
+      "description": "Percent change from previous to current, e.g. @Change(120, 100) is 20; null when previous is 0"
+    },
+    "Histogram": {
+      "signature": "Histogram(values: number[], bins: number, min?: number, max?: number) → {key: string, value: number}[]",
+      "description": "Counts numbers into equal-width bins as {key, value} rows: key is the bin's start, value the count; min and max fix the range, default the data's"
+    },
+    "Stats": {
+      "signature": "Stats(values: number[]) → {count: number, min: number, max: number, mean: number, median: number, stdev: number}",
+      "description": "Summary of numbers, all zeros for an empty list"
+    },
+    "Sin": {
+      "signature": "Sin(degrees: number) → number",
+      "description": "Sine of an angle in degrees"
+    },
+    "Cos": {
+      "signature": "Cos(degrees: number) → number",
+      "description": "Cosine of an angle in degrees"
+    },
+    "PolarX": {
+      "signature": "PolarX(cx: number, distance: number, angle: number) → number",
+      "description": "x of the point distance from cx at angle (degrees clockwise from 12 o'clock)"
+    },
+    "PolarY": {
+      "signature": "PolarY(cy: number, distance: number, angle: number) → number",
+      "description": "y of the point distance from cy at angle (degrees clockwise from 12 o'clock)"
+    }
+  },
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "Reply": {
+        "$ref": "#/$defs/Reply"
+      },
+      "Tool": {
+        "$ref": "#/$defs/Tool"
+      },
+      "Assumed": {
+        "$ref": "#/$defs/Assumed"
+      },
+      "Compare": {
+        "$ref": "#/$defs/Compare"
+      },
+      "Option": {
+        "$ref": "#/$defs/Option"
+      },
+      "Canvas": {
+        "$ref": "#/$defs/Canvas"
+      },
+      "Draw": {
+        "$ref": "#/$defs/Draw"
+      },
+      "Circle": {
+        "$ref": "#/$defs/Circle"
+      },
+      "Ellipse": {
+        "$ref": "#/$defs/Ellipse"
+      },
+      "Rect": {
+        "$ref": "#/$defs/Rect"
+      },
+      "Line": {
+        "$ref": "#/$defs/Line"
+      },
+      "Path": {
+        "$ref": "#/$defs/Path"
+      },
+      "Shape": {
+        "$ref": "#/$defs/Shape"
+      },
+      "Text": {
+        "$ref": "#/$defs/Text"
+      },
+      "Bar": {
+        "$ref": "#/$defs/Bar"
+      },
+      "Group": {
+        "$ref": "#/$defs/Group"
+      },
+      "Cut": {
+        "$ref": "#/$defs/Cut"
+      },
+      "Radial": {
+        "$ref": "#/$defs/Radial"
+      },
+      "Mirror": {
+        "$ref": "#/$defs/Mirror"
+      },
+      "Repeat": {
+        "$ref": "#/$defs/Repeat"
+      },
+      "Along": {
+        "$ref": "#/$defs/Along"
+      },
+      "Backdrop": {
+        "$ref": "#/$defs/Backdrop"
+      },
+      "RadialLabels": {
+        "$ref": "#/$defs/RadialLabels"
+      },
+      "Show": {
+        "$ref": "#/$defs/Show"
+      },
+      "PointHandle": {
+        "$ref": "#/$defs/PointHandle"
+      },
+      "PointsHandle": {
+        "$ref": "#/$defs/PointsHandle"
+      },
+      "RadiusHandle": {
+        "$ref": "#/$defs/RadiusHandle"
+      },
+      "AngleHandle": {
+        "$ref": "#/$defs/AngleHandle"
+      },
+      "LengthHandle": {
+        "$ref": "#/$defs/LengthHandle"
+      },
+      "WidthHandle": {
+        "$ref": "#/$defs/WidthHandle"
+      },
+      "CountHandle": {
+        "$ref": "#/$defs/CountHandle"
+      },
+      "Swatches": {
+        "$ref": "#/$defs/Swatches"
+      },
+      "TextField": {
+        "$ref": "#/$defs/TextField"
+      },
+      "FollowTime": {
+        "$ref": "#/$defs/FollowTime"
+      },
+      "Slider": {
+        "$ref": "#/$defs/Slider"
+      },
+      "SegmentedControl": {
+        "$ref": "#/$defs/SegmentedControl"
+      }
+    },
+    "required": [
+      "Reply",
+      "Tool",
+      "Assumed",
+      "Compare",
+      "Option",
+      "Canvas",
+      "Draw",
+      "Circle",
+      "Ellipse",
+      "Rect",
+      "Line",
+      "Path",
+      "Shape",
+      "Text",
+      "Bar",
+      "Group",
+      "Cut",
+      "Radial",
+      "Mirror",
+      "Repeat",
+      "Along",
+      "Backdrop",
+      "RadialLabels",
+      "Show",
+      "PointHandle",
+      "PointsHandle",
+      "RadiusHandle",
+      "AngleHandle",
+      "LengthHandle",
+      "WidthHandle",
+      "CountHandle",
+      "Swatches",
+      "TextField",
+      "FollowTime",
+      "Slider",
+      "SegmentedControl"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Reply": {
+        "type": "object",
+        "properties": {
+          "ui": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Tool"
+              },
+              {
+                "$ref": "#/$defs/Compare"
+              },
+              {
+                "$ref": "#/$defs/Canvas"
+              },
+              {
+                "$ref": "#/$defs/Draw"
+              }
+            ]
+          },
+          "next": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "step": {
+            "type": "string",
+            "enum": [
+              "change",
+              "next"
+            ]
+          }
+        },
+        "required": [
+          "ui"
+        ],
+        "additionalProperties": false,
+        "description": "The whole reply: ui is a Compare whenever the person wants to see more than one version (options, styles, ideas, alternatives, which looks better), even of one part; a Canvas to change the artboard's size or ratio; a Draw when they ask to draw by hand; otherwise a Tool to make or change one part. next holds the 2 or 3 parts to build after this one, in order, each a short request in the person's words. step is only for when a tool is open: \"next\" when ui is about another part, so the open one is kept as its own layer; \"change\" when ui is the open part, revised."
+      },
+      "Tool": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "shapes": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Circle"
+                    },
+                    {
+                      "$ref": "#/$defs/Ellipse"
+                    },
+                    {
+                      "$ref": "#/$defs/Rect"
+                    },
+                    {
+                      "$ref": "#/$defs/Line"
+                    },
+                    {
+                      "$ref": "#/$defs/Path"
+                    },
+                    {
+                      "$ref": "#/$defs/Shape"
+                    },
+                    {
+                      "$ref": "#/$defs/Text"
+                    },
+                    {
+                      "$ref": "#/$defs/Bar"
+                    }
+                  ]
+                },
+                {
+                  "$ref": "#/$defs/Group"
+                },
+                {
+                  "$ref": "#/$defs/Cut"
+                },
+                {
+                  "$ref": "#/$defs/Radial"
+                },
+                {
+                  "$ref": "#/$defs/RadialLabels"
+                },
+                {
+                  "$ref": "#/$defs/Mirror"
+                },
+                {
+                  "$ref": "#/$defs/Repeat"
+                },
+                {
+                  "$ref": "#/$defs/Along"
+                },
+                {
+                  "$ref": "#/$defs/Backdrop"
+                },
+                {
+                  "$ref": "#/$defs/Show"
+                }
+              ]
+            }
+          },
+          "handles": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PointHandle"
+                },
+                {
+                  "$ref": "#/$defs/PointsHandle"
+                },
+                {
+                  "$ref": "#/$defs/RadiusHandle"
+                },
+                {
+                  "$ref": "#/$defs/AngleHandle"
+                },
+                {
+                  "$ref": "#/$defs/LengthHandle"
+                },
+                {
+                  "$ref": "#/$defs/WidthHandle"
+                },
+                {
+                  "$ref": "#/$defs/CountHandle"
+                },
+                {
+                  "$ref": "#/$defs/Show"
+                }
+              ]
+            }
+          },
+          "panel": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Slider"
+                },
+                {
+                  "$ref": "#/$defs/SegmentedControl"
+                },
+                {
+                  "$ref": "#/$defs/Swatches"
+                },
+                {
+                  "$ref": "#/$defs/TextField"
+                },
+                {
+                  "$ref": "#/$defs/FollowTime"
+                }
+              ]
+            }
+          },
+          "apply": {
+            "type": "string"
+          },
+          "assumed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Assumed"
+            }
+          }
+        },
+        "required": [
+          "title",
+          "hint",
+          "shapes",
+          "handles",
+          "apply"
+        ],
+        "additionalProperties": false,
+        "description": "One tool for one step: one part of the drawing, which becomes one layer. title names that part (1 to 3 words); hint says what can be shaped, in one short sentence. shapes are the live preview of what Apply adds to the drawing and must read the same $variables the handles write. handles go on the artboard where they act. panel holds what cannot be dragged on the art (colour, style, words), at most 3 controls. apply is the button label, a verb phrase like \"Add ticks\". assumed lists up to 3 choices you made that the request left open."
+      },
+      "Circle": {
+        "type": "object",
+        "properties": {
+          "cx": {
+            "type": "number"
+          },
+          "cy": {
+            "type": "number"
+          },
+          "r": {
+            "type": "number"
+          },
+          "fill": {
+            "type": "string"
+          },
+          "stroke": {
+            "type": "string"
+          },
+          "strokeWidth": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "cx",
+          "cy",
+          "r"
+        ],
+        "additionalProperties": false,
+        "description": "Circle at cx,cy with radius r. Filled black unless fill/stroke are set; give fill \"none\" plus a stroke for a ring."
+      },
+      "Ellipse": {
+        "type": "object",
+        "properties": {
+          "cx": {
+            "type": "number"
+          },
+          "cy": {
+            "type": "number"
+          },
+          "rx": {
+            "type": "number"
+          },
+          "ry": {
+            "type": "number"
+          },
+          "fill": {
+            "type": "string"
+          },
+          "stroke": {
+            "type": "string"
+          },
+          "strokeWidth": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "cx",
+          "cy",
+          "rx",
+          "ry"
+        ],
+        "additionalProperties": false,
+        "description": "Ellipse at cx,cy with horizontal radius rx and vertical radius ry."
+      },
+      "Rect": {
+        "type": "object",
+        "properties": {
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "rx": {
+            "type": "number"
+          },
+          "fill": {
+            "type": "string"
+          },
+          "stroke": {
+            "type": "string"
+          },
+          "strokeWidth": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "additionalProperties": false,
+        "description": "Rectangle; rx rounds the corners."
+      },
+      "Line": {
+        "type": "object",
+        "properties": {
+          "x1": {
+            "type": "number"
+          },
+          "y1": {
+            "type": "number"
+          },
+          "x2": {
+            "type": "number"
+          },
+          "y2": {
+            "type": "number"
+          },
+          "stroke": {
+            "type": "string"
+          },
+          "strokeWidth": {
+            "type": "number"
+          },
+          "cap": {
+            "type": "string",
+            "enum": [
+              "round",
+              "butt",
+              "square"
+            ]
+          }
+        },
+        "required": [
+          "x1",
+          "y1",
+          "x2",
+          "y2"
+        ],
+        "additionalProperties": false,
+        "description": "Straight stroke. cap \"butt\" gives square ends, the default \"round\" gives rounded ends."
+      },
+      "Path": {
+        "type": "object",
+        "properties": {
+          "d": {
+            "type": "string"
+          },
+          "fill": {
+            "type": "string"
+          },
+          "stroke": {
+            "type": "string"
+          },
+          "strokeWidth": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "d"
+        ],
+        "additionalProperties": false,
+        "description": "Any outline as SVG path data d."
+      },
+      "Shape": {
+        "type": "object",
+        "properties": {
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          "closed": {
+            "type": "boolean"
+          },
+          "smooth": {
+            "type": "boolean"
+          },
+          "fill": {
+            "type": "string"
+          },
+          "stroke": {
+            "type": "string"
+          },
+          "strokeWidth": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "points"
+        ],
+        "additionalProperties": false,
+        "description": "An outline through points [[x,y], ...]: closed makes a filled shape, smooth curves it through the points. A point may carry its own curve handle, [x, y, dx, dy]; [x, y, 0, 0] is a sharp corner. Bind points to a $variable and give it a PointsHandle so the person shapes it by hand. For leaves, blobs, mountains, letters, any free form."
+      },
+      "Text": {
+        "type": "object",
+        "properties": {
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "text": {
+            "type": "string"
+          },
+          "size": {
+            "type": "number"
+          },
+          "fill": {
+            "type": "string"
+          },
+          "weight": {
+            "type": "number"
+          },
+          "font": {
+            "type": "string",
+            "enum": [
+              "sans",
+              "serif",
+              "mono",
+              "condensed"
+            ]
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "text"
+        ],
+        "additionalProperties": false,
+        "description": "Text centred on x,y. weight 400 to 900; font \"sans\", \"serif\", \"mono\" or \"condensed\"."
+      },
+      "Bar": {
+        "type": "object",
+        "properties": {
+          "cx": {
+            "type": "number"
+          },
+          "cy": {
+            "type": "number"
+          },
+          "angle": {
+            "type": "number"
+          },
+          "length": {
+            "type": "number"
+          },
+          "width": {
+            "type": "number"
+          },
+          "tail": {
+            "type": "number"
+          },
+          "tipWidth": {
+            "type": "number"
+          },
+          "fill": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "cx",
+          "cy",
+          "angle",
+          "length",
+          "width"
+        ],
+        "additionalProperties": false,
+        "description": "A bar pointing from a pivot cx,cy at angle (degrees clockwise from 12 o'clock): length in front of the pivot, tail behind it, width at the pivot, tipWidth at the far end (smaller tapers it). For hands, needles, spokes, rays."
+      },
+      "Group": {
+        "type": "object",
+        "properties": {
+          "children": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Circle"
+                },
+                {
+                  "$ref": "#/$defs/Ellipse"
+                },
+                {
+                  "$ref": "#/$defs/Rect"
+                },
+                {
+                  "$ref": "#/$defs/Line"
+                },
+                {
+                  "$ref": "#/$defs/Path"
+                },
+                {
+                  "$ref": "#/$defs/Shape"
+                },
+                {
+                  "$ref": "#/$defs/Text"
+                },
+                {
+                  "$ref": "#/$defs/Bar"
+                }
+              ]
+            }
+          },
+          "transform": {
+            "type": "string"
+          },
+          "opacity": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "children"
+        ],
+        "additionalProperties": false,
+        "description": "Shapes moved together; transform like \"rotate(30 500 500)\" or \"translate(10 0)\"."
+      },
+      "Cut": {
+        "type": "object",
+        "properties": {
+          "shapes": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Circle"
+                    },
+                    {
+                      "$ref": "#/$defs/Ellipse"
+                    },
+                    {
+                      "$ref": "#/$defs/Rect"
+                    },
+                    {
+                      "$ref": "#/$defs/Line"
+                    },
+                    {
+                      "$ref": "#/$defs/Path"
+                    },
+                    {
+                      "$ref": "#/$defs/Shape"
+                    },
+                    {
+                      "$ref": "#/$defs/Text"
+                    },
+                    {
+                      "$ref": "#/$defs/Bar"
+                    }
+                  ]
+                },
+                {
+                  "$ref": "#/$defs/Group"
+                }
+              ]
+            }
+          },
+          "holes": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Circle"
+                    },
+                    {
+                      "$ref": "#/$defs/Ellipse"
+                    },
+                    {
+                      "$ref": "#/$defs/Rect"
+                    },
+                    {
+                      "$ref": "#/$defs/Line"
+                    },
+                    {
+                      "$ref": "#/$defs/Path"
+                    },
+                    {
+                      "$ref": "#/$defs/Shape"
+                    },
+                    {
+                      "$ref": "#/$defs/Text"
+                    },
+                    {
+                      "$ref": "#/$defs/Bar"
+                    }
+                  ]
+                },
+                {
+                  "$ref": "#/$defs/Group"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "shapes",
+          "holes"
+        ],
+        "additionalProperties": false,
+        "description": "Draws shapes with holes cut clean through them wherever a shape in holes covers them, like Illustrator's minus front: a crescent (a circle with an offset circle cut out), a ring, windows, a keyhole, a bite. What is behind shows through the holes; the holes' own colours do not matter."
+      },
+      "Radial": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "number"
+          },
+          "cx": {
+            "type": "number"
+          },
+          "cy": {
+            "type": "number"
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Circle"
+                    },
+                    {
+                      "$ref": "#/$defs/Ellipse"
+                    },
+                    {
+                      "$ref": "#/$defs/Rect"
+                    },
+                    {
+                      "$ref": "#/$defs/Line"
+                    },
+                    {
+                      "$ref": "#/$defs/Path"
+                    },
+                    {
+                      "$ref": "#/$defs/Shape"
+                    },
+                    {
+                      "$ref": "#/$defs/Text"
+                    },
+                    {
+                      "$ref": "#/$defs/Bar"
+                    }
+                  ]
+                },
+                {
+                  "$ref": "#/$defs/Group"
+                },
+                {
+                  "$ref": "#/$defs/Cut"
+                }
+              ]
+            }
+          },
+          "skipEvery": {
+            "type": "number"
+          },
+          "startAngle": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "count",
+          "cx",
+          "cy",
+          "children"
+        ],
+        "additionalProperties": false,
+        "description": "Repeats its children count times around cx,cy, evenly, like Illustrator's rotate-copies: petals, spokes, gear teeth, rays, ticks. Draw the children once at the 12 o'clock position. skipEvery leaves out every Nth copy (count 60 with skipEvery 5 leaves a gap every 5th). startAngle turns the whole ring."
+      },
+      "RadialLabels": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cx": {
+            "type": "number"
+          },
+          "cy": {
+            "type": "number"
+          },
+          "r": {
+            "type": "number"
+          },
+          "size": {
+            "type": "number"
+          },
+          "fill": {
+            "type": "string"
+          },
+          "weight": {
+            "type": "number"
+          },
+          "font": {
+            "type": "string",
+            "enum": [
+              "sans",
+              "serif",
+              "mono",
+              "condensed"
+            ]
+          }
+        },
+        "required": [
+          "labels",
+          "cx",
+          "cy",
+          "r"
+        ],
+        "additionalProperties": false,
+        "description": "Upright labels spaced evenly round a circle of radius r, the first at 12 o'clock, then clockwise. For numerals, compass points, labels round a badge."
+      },
+      "Mirror": {
+        "type": "object",
+        "properties": {
+          "axis": {
+            "type": "string",
+            "enum": [
+              "vertical",
+              "horizontal"
+            ]
+          },
+          "at": {
+            "type": "number"
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Circle"
+                    },
+                    {
+                      "$ref": "#/$defs/Ellipse"
+                    },
+                    {
+                      "$ref": "#/$defs/Rect"
+                    },
+                    {
+                      "$ref": "#/$defs/Line"
+                    },
+                    {
+                      "$ref": "#/$defs/Path"
+                    },
+                    {
+                      "$ref": "#/$defs/Shape"
+                    },
+                    {
+                      "$ref": "#/$defs/Text"
+                    },
+                    {
+                      "$ref": "#/$defs/Bar"
+                    }
+                  ]
+                },
+                {
+                  "$ref": "#/$defs/Group"
+                },
+                {
+                  "$ref": "#/$defs/Cut"
+                },
+                {
+                  "$ref": "#/$defs/Radial"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "axis",
+          "at",
+          "children"
+        ],
+        "additionalProperties": false,
+        "description": "Draws its children and their mirror image across a line: axis \"vertical\" flips across x = at (left-right symmetry), \"horizontal\" across y = at. Draw one half; the other follows every edit."
+      },
+      "Repeat": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "number"
+          },
+          "dx": {
+            "type": "number"
+          },
+          "dy": {
+            "type": "number"
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Circle"
+                    },
+                    {
+                      "$ref": "#/$defs/Ellipse"
+                    },
+                    {
+                      "$ref": "#/$defs/Rect"
+                    },
+                    {
+                      "$ref": "#/$defs/Line"
+                    },
+                    {
+                      "$ref": "#/$defs/Path"
+                    },
+                    {
+                      "$ref": "#/$defs/Shape"
+                    },
+                    {
+                      "$ref": "#/$defs/Text"
+                    },
+                    {
+                      "$ref": "#/$defs/Bar"
+                    }
+                  ]
+                },
+                {
+                  "$ref": "#/$defs/Group"
+                },
+                {
+                  "$ref": "#/$defs/Cut"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "count",
+          "dx",
+          "dy",
+          "children"
+        ],
+        "additionalProperties": false,
+        "description": "Repeats its children count times in a line, each copy moved dx,dy further. For stripes, rows of dots, fences, steps."
+      },
+      "Along": {
+        "type": "object",
+        "properties": {
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          "count": {
+            "type": "number"
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Circle"
+                    },
+                    {
+                      "$ref": "#/$defs/Ellipse"
+                    },
+                    {
+                      "$ref": "#/$defs/Rect"
+                    },
+                    {
+                      "$ref": "#/$defs/Line"
+                    },
+                    {
+                      "$ref": "#/$defs/Path"
+                    },
+                    {
+                      "$ref": "#/$defs/Shape"
+                    },
+                    {
+                      "$ref": "#/$defs/Text"
+                    },
+                    {
+                      "$ref": "#/$defs/Bar"
+                    }
+                  ]
+                },
+                {
+                  "$ref": "#/$defs/Group"
+                },
+                {
+                  "$ref": "#/$defs/Cut"
+                }
+              ]
+            }
+          },
+          "turn": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "points",
+          "count",
+          "children"
+        ],
+        "additionalProperties": false,
+        "description": "Repeats its children count times, evenly spaced along the smooth line through points [[x,y], ...]: birds on a flight path, beads, footprints, trees along a ridge, stitches. Draw the children once around 0,0. turn true makes each copy face along the line (drawn pointing right). Use this, not one shape per point, whenever things follow a line the person drew."
+      },
+      "Backdrop": {
+        "type": "object",
+        "properties": {
+          "fill": {
+            "type": "string"
+          },
+          "top": {
+            "type": "number"
+          },
+          "bottom": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "fill"
+        ],
+        "additionalProperties": false,
+        "description": "A band of colour across the whole artboard that always reaches its edges, even after the canvas is resized. Leave out top or bottom to run to that edge: Backdrop($sky) covers everything, Backdrop($sea, $horizon) fills from $horizon down. For backgrounds, skies, sea, ground and floors; never use a Rect for those."
+      },
+      "Show": {
+        "type": "object",
+        "properties": {
+          "when": {
+            "type": "boolean"
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Circle"
+                    },
+                    {
+                      "$ref": "#/$defs/Ellipse"
+                    },
+                    {
+                      "$ref": "#/$defs/Rect"
+                    },
+                    {
+                      "$ref": "#/$defs/Line"
+                    },
+                    {
+                      "$ref": "#/$defs/Path"
+                    },
+                    {
+                      "$ref": "#/$defs/Shape"
+                    },
+                    {
+                      "$ref": "#/$defs/Text"
+                    },
+                    {
+                      "$ref": "#/$defs/Bar"
+                    }
+                  ]
+                },
+                {
+                  "$ref": "#/$defs/Group"
+                },
+                {
+                  "$ref": "#/$defs/Cut"
+                },
+                {
+                  "$ref": "#/$defs/Radial"
+                },
+                {
+                  "$ref": "#/$defs/RadialLabels"
+                },
+                {
+                  "$ref": "#/$defs/Mirror"
+                },
+                {
+                  "$ref": "#/$defs/Repeat"
+                },
+                {
+                  "$ref": "#/$defs/Along"
+                },
+                {
+                  "$ref": "#/$defs/Backdrop"
+                },
+                {
+                  "$ref": "#/$defs/PointHandle"
+                },
+                {
+                  "$ref": "#/$defs/PointsHandle"
+                },
+                {
+                  "$ref": "#/$defs/RadiusHandle"
+                },
+                {
+                  "$ref": "#/$defs/AngleHandle"
+                },
+                {
+                  "$ref": "#/$defs/LengthHandle"
+                },
+                {
+                  "$ref": "#/$defs/WidthHandle"
+                },
+                {
+                  "$ref": "#/$defs/CountHandle"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "when",
+          "children"
+        ],
+        "additionalProperties": false,
+        "description": "Draws its children only while when is true, e.g. Show($style == \"dots\", [...]). Gate each style's shapes with one, and its handles with another of the same condition, so switching style really swaps what is drawn and what can be dragged."
+      },
+      "PointHandle": {
+        "type": "object",
+        "properties": {
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "x",
+          "y"
+        ],
+        "additionalProperties": false,
+        "description": "Drag to move a point; binds x and y to $variables. Give one of them a plain number to let it move along one line only. Snaps to the artboard centre (500,500) when close."
+      },
+      "PointsHandle": {
+        "type": "object",
+        "properties": {
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "points"
+        ],
+        "additionalProperties": false,
+        "description": "A knob on every point of a $variable list [[x,y], ...]: drag any point to reshape; points can be added, removed and curved. Pair with Shape(points) so a free form is shaped by hand."
+      },
+      "RadiusHandle": {
+        "type": "object",
+        "properties": {
+          "r": {
+            "type": "number"
+          },
+          "cx": {
+            "type": "number"
+          },
+          "cy": {
+            "type": "number"
+          },
+          "label": {
+            "type": "string"
+          },
+          "min": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          },
+          "at": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "r",
+          "cx",
+          "cy"
+        ],
+        "additionalProperties": false,
+        "description": "Drag outward or inward to set a radius around cx,cy; binds r to a $variable. at is where the knob sits on the circle (degrees, default 135)."
+      },
+      "AngleHandle": {
+        "type": "object",
+        "properties": {
+          "angle": {
+            "type": "number"
+          },
+          "cx": {
+            "type": "number"
+          },
+          "cy": {
+            "type": "number"
+          },
+          "distance": {
+            "type": "number"
+          },
+          "label": {
+            "type": "string"
+          },
+          "snap": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "angle",
+          "cx",
+          "cy",
+          "distance"
+        ],
+        "additionalProperties": false,
+        "description": "Drag around cx,cy to set an angle (degrees clockwise from 12 o'clock); binds angle to a $variable. The knob sits distance from the centre. snap rounds to steps (6 for minute marks, 30 for hours). When a LengthHandle sits on the same tip, put this knob part way along (distance about 0.6 of the length) so the two never overlap."
+      },
+      "LengthHandle": {
+        "type": "object",
+        "properties": {
+          "length": {
+            "type": "number"
+          },
+          "cx": {
+            "type": "number"
+          },
+          "cy": {
+            "type": "number"
+          },
+          "angle": {
+            "type": "number"
+          },
+          "label": {
+            "type": "string"
+          },
+          "min": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "length",
+          "cx",
+          "cy",
+          "angle"
+        ],
+        "additionalProperties": false,
+        "description": "Drag along a direction to set a length measured from cx,cy at angle; binds length to a $variable. For hand length, tick length, how far something reaches. To measure inward from an edge, put cx,cy on the edge and point angle at the centre (180 at 12 o'clock)."
+      },
+      "WidthHandle": {
+        "type": "object",
+        "properties": {
+          "width": {
+            "type": "number"
+          },
+          "cx": {
+            "type": "number"
+          },
+          "cy": {
+            "type": "number"
+          },
+          "angle": {
+            "type": "number"
+          },
+          "label": {
+            "type": "string"
+          },
+          "min": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "width",
+          "cx",
+          "cy",
+          "angle"
+        ],
+        "additionalProperties": false,
+        "description": "Drag an edge to set a width or thickness centred on cx,cy; binds width to a $variable. angle is the direction the width runs (0 is up and down, 90 is side to side). Put cx,cy on the middle of the part itself: a rim drawn as a stroke at radius $r is WidthHandle($rim, 500, 500 - $r, 0), a petal pointing up is WidthHandle($w, 500, 500 - $len * 0.6, 90)."
+      },
+      "CountHandle": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "number"
+          },
+          "cx": {
+            "type": "number"
+          },
+          "cy": {
+            "type": "number"
+          },
+          "r": {
+            "type": "number"
+          },
+          "min": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "cx",
+          "cy",
+          "r",
+          "min",
+          "max"
+        ],
+        "additionalProperties": false,
+        "description": "A dial on a ring of radius r round cx,cy: drag along the ring to set how many (min to max); binds count to a $variable. For how many ticks, petals, spokes."
+      },
+      "Slider": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "number"
+          },
+          "min": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          },
+          "step": {
+            "type": "number"
+          },
+          "label": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "marks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "number"
+                },
+                "label": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "value",
+                "label"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "value",
+          "min",
+          "max"
+        ],
+        "additionalProperties": false,
+        "description": "Shows label and value; unit like \"%\" or \"$\" formats the value."
+      },
+      "SegmentedControl": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "value",
+                    "label"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "block": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "value",
+          "options"
+        ],
+        "additionalProperties": false,
+        "description": "2 to 4 short choices in a row."
+      },
+      "Swatches": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "colors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "colors"
+        ],
+        "additionalProperties": false,
+        "description": "Pick a colour from 2 to 6 swatches, or any other with the colour picker beside them; \"none\" is no paint. Binds value to a $variable."
+      },
+      "TextField": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "additionalProperties": false,
+        "description": "A box to type words into; binds value to a $variable. Use one whenever the drawing has wording the person may want to change."
+      },
+      "FollowTime": {
+        "type": "object",
+        "properties": {
+          "hourAngle": {
+            "type": "number"
+          },
+          "minuteAngle": {
+            "type": "number"
+          },
+          "secondAngle": {
+            "type": "number"
+          },
+          "label": {
+            "type": "string"
+          },
+          "on": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "hourAngle",
+          "minuteAngle",
+          "secondAngle"
+        ],
+        "additionalProperties": false,
+        "description": "A switch that sets hour, minute and second angle $variables (degrees) to the current time, ticking while on. Only for things that show the time. on = true starts it on: use that when they ask for the time now."
+      },
+      "Assumed": {
+        "type": "object",
+        "properties": {
+          "says": {
+            "type": "string"
+          },
+          "value": {}
+        },
+        "required": [
+          "says",
+          "value"
+        ],
+        "additionalProperties": false,
+        "description": "One choice you made that the request left open. says names it in 1 to 4 plain words (\"12 teeth\", \"Dark grey\"); value is the one bare $variable that holds it, which a handle or a panel control changes."
+      },
+      "Compare": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "tool": {
+            "$ref": "#/$defs/Tool"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Option"
+            }
+          }
+        },
+        "required": [
+          "title",
+          "hint",
+          "tool",
+          "options"
+        ],
+        "additionalProperties": false,
+        "description": "Shows 2 to 4 options side by side, each previewed on the person's drawing. tool is ONE Tool, written as its own statement (tool = Tool(...)) and passed by name, whose $variables cover every option; each Option sets some of them. The person picks one and then fine-tunes it with that Tool. Use when they ask for options, alternatives or variations to compare."
+      },
+      "Option": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "values": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "values"
+        ],
+        "additionalProperties": false,
+        "description": "One choice in a Compare: a short label and the values it gives the Tool's $variables, written without the $ (e.g. {style: \"dots\", size: 60}). note says in a few words what sets it apart."
+      },
+      "Canvas": {
+        "type": "object",
+        "properties": {
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "width",
+          "height"
+        ],
+        "additionalProperties": false,
+        "description": "Resizes the artboard itself. width and height are the new size to start from (100 to 4000), worked out from the canvas size sent with the request: \"longer\" or \"wider\" grows one side, a ratio like 16:9 keeps the shorter side. The person fine-tunes it by dragging the edges or typing. Use for any request about the canvas, artboard, page, format or aspect ratio."
+      },
+      "Draw": {
+        "type": "object",
+        "properties": {
+          "with": {
+            "type": "string",
+            "enum": [
+              "pen",
+              "pencil",
+              "rectangle",
+              "ellipse",
+              "line",
+              "text"
+            ]
+          }
+        },
+        "required": [
+          "with"
+        ],
+        "additionalProperties": false,
+        "description": "Hands over a plain drawing tool so the person draws the shape themselves: pen (points and curves), pencil (freehand), rectangle, ellipse, line or text. Use only when they ask for the instrument, or to draw, sketch or trace by hand (\"give me a pen\", \"let me draw it\"), not when they name a subject to make."
+      }
+    },
+    "functions": {
+      "Append": {
+        "description": "Copy of the list with item added at the end",
+        "params": {
+          "type": "object",
+          "properties": {
+            "list": {
+              "type": "array",
+              "items": {}
+            },
+            "item": {}
+          },
+          "required": [
+            "list",
+            "item"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "Prepend": {
+        "description": "Copy of the list with item added at the start",
+        "params": {
+          "type": "object",
+          "properties": {
+            "list": {
+              "type": "array",
+              "items": {}
+            },
+            "item": {}
+          },
+          "required": [
+            "list",
+            "item"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "Concat": {
+        "description": "Joins two lists",
+        "params": {
+          "type": "object",
+          "properties": {
+            "list": {
+              "type": "array",
+              "items": {}
+            },
+            "more": {
+              "type": "array",
+              "items": {}
+            }
+          },
+          "required": [
+            "list",
+            "more"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "Remove": {
+        "description": "Copy without the items whose field equals value; field \"\" compares the items themselves",
+        "params": {
+          "type": "object",
+          "properties": {
+            "list": {
+              "type": "array",
+              "items": {}
+            },
+            "field": {
+              "type": "string"
+            },
+            "value": {}
+          },
+          "required": [
+            "list",
+            "field",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "RemoveAt": {
+        "description": "Copy without the item at index (0-based; negative counts from the end)",
+        "params": {
+          "type": "object",
+          "properties": {
+            "list": {
+              "type": "array",
+              "items": {}
+            },
+            "index": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "list",
+            "index"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "Update": {
+        "description": "Copy where items whose field equals value get setField set to setValue",
+        "params": {
+          "type": "object",
+          "properties": {
+            "list": {
+              "type": "array",
+              "items": {}
+            },
+            "field": {
+              "type": "string"
+            },
+            "value": {},
+            "setField": {
+              "type": "string"
+            },
+            "setValue": {}
+          },
+          "required": [
+            "list",
+            "field",
+            "value",
+            "setField",
+            "setValue"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "Toggle": {
+        "description": "Adds item if missing, removes it if present (a set of strings or numbers)",
+        "params": {
+          "type": "object",
+          "properties": {
+            "list": {
+              "type": "array",
+              "items": {}
+            },
+            "item": {}
+          },
+          "required": [
+            "list",
+            "item"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "Includes": {
+        "description": "True if the list has item, or the text contains it",
+        "params": {
+          "type": "object",
+          "properties": {
+            "list": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {}
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "item": {}
+          },
+          "required": [
+            "list",
+            "item"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "boolean"
+        }
+      },
+      "Find": {
+        "description": "First item whose field equals value, or null",
+        "params": {
+          "type": "object",
+          "properties": {
+            "list": {
+              "type": "array",
+              "items": {}
+            },
+            "field": {
+              "type": "string"
+            },
+            "value": {}
+          },
+          "required": [
+            "list",
+            "field",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {}
+      },
+      "IndexOf": {
+        "description": "Index of item in the list, or -1",
+        "params": {
+          "type": "object",
+          "properties": {
+            "list": {
+              "type": "array",
+              "items": {}
+            },
+            "item": {}
+          },
+          "required": [
+            "list",
+            "item"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "number"
+        }
+      },
+      "Take": {
+        "description": "The first n items; a negative n takes the last n",
+        "params": {
+          "type": "object",
+          "properties": {
+            "list": {
+              "type": "array",
+              "items": {}
+            },
+            "n": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "list",
+            "n"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "Slice": {
+        "description": "Items, or characters of text, from start up to end (not included); negative counts from the end",
+        "params": {
+          "type": "object",
+          "properties": {
+            "list": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {}
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "start": {
+              "type": "number"
+            },
+            "end": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "list",
+            "start"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {}
+            },
+            {
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "Unique": {
+        "description": "Distinct items in first-seen order",
+        "params": {
+          "type": "object",
+          "properties": {
+            "list": {
+              "type": "array",
+              "items": {}
+            }
+          },
+          "required": [
+            "list"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "Reverse": {
+        "description": "Copy in reverse order",
+        "params": {
+          "type": "object",
+          "properties": {
+            "list": {
+              "type": "array",
+              "items": {}
+            }
+          },
+          "required": [
+            "list"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "Range": {
+        "description": "Numbers from start up to end (not included) by step (default 1), e.g. @Range(0, 3) is [0, 1, 2]",
+        "params": {
+          "type": "object",
+          "properties": {
+            "start": {
+              "type": "number"
+            },
+            "end": {
+              "type": "number"
+            },
+            "step": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        }
+      },
+      "Pick": {
+        "description": "A random item, or null for an empty list; draws anew each time, so call it inside @Set",
+        "params": {
+          "type": "object",
+          "properties": {
+            "list": {
+              "type": "array",
+              "items": {}
+            }
+          },
+          "required": [
+            "list"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {}
+      },
+      "Shuffle": {
+        "description": "Copy in random order; call it inside @Set",
+        "params": {
+          "type": "object",
+          "properties": {
+            "list": {
+              "type": "array",
+              "items": {}
+            }
+          },
+          "required": [
+            "list"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "Flatten": {
+        "description": "One list from a list of lists, e.g. [[1, 2], [3]] is [1, 2, 3]",
+        "params": {
+          "type": "object",
+          "properties": {
+            "list": {
+              "type": "array",
+              "items": {}
+            }
+          },
+          "required": [
+            "list"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "Chunk": {
+        "description": "The list cut into lists of size items, e.g. for weeks of 7 days or pages",
+        "params": {
+          "type": "object",
+          "properties": {
+            "list": {
+              "type": "array",
+              "items": {}
+            },
+            "size": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "list",
+            "size"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {}
+          }
+        }
+      },
+      "Pow": {
+        "description": "base raised to exponent",
+        "params": {
+          "type": "object",
+          "properties": {
+            "base": {
+              "type": "number"
+            },
+            "exponent": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "base",
+            "exponent"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "number"
+        }
+      },
+      "Sqrt": {
+        "description": "Square root; null for a negative number",
+        "params": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "number"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "Random": {
+        "description": "Random number from min to max (integer true: a whole number, max included); draws anew each time, so call it inside @Set",
+        "params": {
+          "type": "object",
+          "properties": {
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            },
+            "integer": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "min",
+            "max"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "number"
+        }
+      },
+      "Clamp": {
+        "description": "number kept between min and max",
+        "params": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "number"
+            },
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "number",
+            "min",
+            "max"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "number"
+        }
+      },
+      "Percent": {
+        "description": "part / total * 100, e.g. @Percent(3, 4) is 75; 0 when total is 0",
+        "params": {
+          "type": "object",
+          "properties": {
+            "part": {
+              "type": "number"
+            },
+            "total": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "part",
+            "total"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "number"
+        }
+      },
+      "Lerp": {
+        "description": "The value a fraction t of the way from a to b",
+        "params": {
+          "type": "object",
+          "properties": {
+            "a": {
+              "type": "number"
+            },
+            "b": {
+              "type": "number"
+            },
+            "t": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "a",
+            "b",
+            "t"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "number"
+        }
+      },
+      "Allocate": {
+        "description": "Splits total in proportion to weights, rounded to decimals (default 2), so the parts add up to exactly total, e.g. @Allocate(100, [1, 1, 1]) is [33.34, 33.33, 33.33]",
+        "params": {
+          "type": "object",
+          "properties": {
+            "total": {
+              "type": "number"
+            },
+            "weights": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            },
+            "decimals": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "total",
+            "weights"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        }
+      },
+      "Payment": {
+        "description": "Payment per period that repays principal over periods at rate percent per period, e.g. a 30-year loan at 6% a year: @Payment(300000, 6 / 12, 360)",
+        "params": {
+          "type": "object",
+          "properties": {
+            "principal": {
+              "type": "number"
+            },
+            "rate": {
+              "type": "number"
+            },
+            "periods": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "principal",
+            "rate",
+            "periods"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "number"
+        }
+      },
+      "Convert": {
+        "description": "value from one unit to another: mm cm m km in ft yd mi; mg g kg oz lb st; ml l tsp tbsp floz cup pt qt gal (US); m/s km/h mph kn; m2 km2 ft2 ha acre; c f k",
+        "params": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "number"
+            },
+            "from": {
+              "type": "string"
+            },
+            "to": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value",
+            "from",
+            "to"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "number"
+        }
+      },
+      "Format": {
+        "description": "Number as text: \"number\" 12,345.6, \"currency\" $12,345.68 (currency is a code like \"EUR\"), \"percent\" 45 -> 45%, \"compact\" 1.2M ($1.2M with a currency)",
+        "params": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "number"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "number",
+                "currency",
+                "percent",
+                "compact"
+              ]
+            },
+            "decimals": {
+              "type": "number"
+            },
+            "currency": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "string"
+        }
+      },
+      "Join": {
+        "description": "Joins the items (or their field) into text with sep (default \", \"), skipping nulls",
+        "params": {
+          "type": "object",
+          "properties": {
+            "list": {
+              "type": "array",
+              "items": {}
+            },
+            "sep": {
+              "type": "string"
+            },
+            "field": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "list"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "string"
+        }
+      },
+      "Plural": {
+        "description": "Count and word: @Plural(1, \"guest\") is \"1 guest\", 3 gives \"3 guests\"; plural defaults to word + \"s\"",
+        "params": {
+          "type": "object",
+          "properties": {
+            "n": {
+              "type": "number"
+            },
+            "word": {
+              "type": "string"
+            },
+            "plural": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "n",
+            "word"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "string"
+        }
+      },
+      "Pad": {
+        "description": "Pads the start of value to length with char (default \"0\"), e.g. 7 -> \"07\"",
+        "params": {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "length": {
+              "type": "number"
+            },
+            "char": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "value",
+            "length"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "string"
+        }
+      },
+      "Upper": {
+        "description": "Text in upper case",
+        "params": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "string"
+        }
+      },
+      "Lower": {
+        "description": "Text in lower case",
+        "params": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "string"
+        }
+      },
+      "Trim": {
+        "description": "Text without spaces at the start and end",
+        "params": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "string"
+        }
+      },
+      "Capitalize": {
+        "description": "Each word with a capital first letter, e.g. \"new york\" is \"New York\"",
+        "params": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "string"
+        }
+      },
+      "Split": {
+        "description": "List of the parts of text between sep (default \",\"), each trimmed, empty parts dropped, e.g. @Split(\"a, b,,c\") is [\"a\", \"b\", \"c\"]",
+        "params": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "sep": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "Replace": {
+        "description": "Text with every find replaced by replacement",
+        "params": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "find": {
+              "type": "string"
+            },
+            "replacement": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text",
+            "find",
+            "replacement"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "string"
+        }
+      },
+      "Duration": {
+        "description": "Seconds as text: \"short\" 1h 20m, 4m 05s, 45s (default); \"clock\" 1:20:00, 4:05",
+        "params": {
+          "type": "object",
+          "properties": {
+            "seconds": {
+              "type": "number"
+            },
+            "style": {
+              "type": "string",
+              "enum": [
+                "short",
+                "clock"
+              ]
+            }
+          },
+          "required": [
+            "seconds"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "string"
+        }
+      },
+      "Default": {
+        "description": "value, or fallback when value is null, \"\" or not a number, e.g. an empty number input: @Default($weight, 0)",
+        "params": {
+          "type": "object",
+          "properties": {
+            "value": {},
+            "fallback": {}
+          },
+          "required": [
+            "fallback"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {}
+      },
+      "MixColor": {
+        "description": "The hex color a fraction t of the way from one hex color to another, e.g. @MixColor(\"#ffffff\", \"#0285ff\", 0.5) for a heatmap or a tint",
+        "params": {
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "string"
+            },
+            "to": {
+              "type": "string"
+            },
+            "t": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "from",
+            "to",
+            "t"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "string"
+        }
+      },
+      "Now": {
+        "description": "The current date and time as an ISO string",
+        "params": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "string"
+        }
+      },
+      "Today": {
+        "description": "Today's date in the viewer's time zone, as \"YYYY-MM-DD\"",
+        "params": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "string"
+        }
+      },
+      "FormatDate": {
+        "description": "A date as text: \"date\" Oct 9, 2026 (default), \"short\" Oct 9, \"long\" Friday, October 9, 2026, \"weekday\" Fri, \"month\" Oct 2026, \"time\" 9:30 PM, \"datetime\", \"iso\" 2026-10-09. Dates are \"YYYY-MM-DD\", ISO or a timestamp; \"time\" and \"datetime\" need a timestamp or an ISO date-time, as a plain date has no time",
+        "params": {
+          "type": "object",
+          "properties": {
+            "date": {
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "style": {
+              "type": "string",
+              "enum": [
+                "date",
+                "short",
+                "long",
+                "weekday",
+                "month",
+                "time",
+                "datetime",
+                "iso"
+              ]
+            }
+          },
+          "required": [
+            "date"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "string"
+        }
+      },
+      "AddDays": {
+        "description": "The date days later (negative: earlier), as \"YYYY-MM-DD\"",
+        "params": {
+          "type": "object",
+          "properties": {
+            "date": {
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "days": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "date",
+            "days"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "string"
+        }
+      },
+      "AddMonths": {
+        "description": "The date months later (negative: earlier), kept within the month (Jan 31 + 1 is Feb 28), as \"YYYY-MM-DD\"; 12 months is a year",
+        "params": {
+          "type": "object",
+          "properties": {
+            "date": {
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "months": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "date",
+            "months"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "string"
+        }
+      },
+      "DaysBetween": {
+        "description": "Calendar days from one date to another (negative if to is earlier)",
+        "params": {
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "to": {
+              "type": [
+                "string",
+                "number"
+              ]
+            }
+          },
+          "required": [
+            "from",
+            "to"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "number"
+        }
+      },
+      "MonthsBetween": {
+        "description": "Whole months from one date to another (negative if to is earlier); @Floor(@MonthsBetween(birthday, @Today()) / 12) is an age",
+        "params": {
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "to": {
+              "type": [
+                "string",
+                "number"
+              ]
+            }
+          },
+          "required": [
+            "from",
+            "to"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "number"
+        }
+      },
+      "StartOf": {
+        "description": "First day of the date's \"week\" (Monday), \"month\" or \"year\", as \"YYYY-MM-DD\"",
+        "params": {
+          "type": "object",
+          "properties": {
+            "date": {
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "unit": {
+              "type": "string",
+              "enum": [
+                "week",
+                "month",
+                "year"
+              ]
+            }
+          },
+          "required": [
+            "date",
+            "unit"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "string"
+        }
+      },
+      "GroupBy": {
+        "description": "One row per distinct key, in first-seen order; value is agg of field (default \"sum\"), or the row count without a field",
+        "params": {
+          "type": "object",
+          "properties": {
+            "rows": {
+              "type": "array",
+              "items": {}
+            },
+            "key": {
+              "type": "string"
+            },
+            "field": {
+              "type": "string"
+            },
+            "agg": {
+              "type": "string",
+              "enum": [
+                "sum",
+                "avg",
+                "count",
+                "min",
+                "max"
+              ]
+            }
+          },
+          "required": [
+            "rows",
+            "key"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": [
+                  "string",
+                  "number"
+                ]
+              },
+              "value": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "key",
+              "value"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "Pivot": {
+        "description": "One row per rowKey value, under key, with a column per colKey value holding agg of field, for stacked or grouped charts",
+        "params": {
+          "type": "object",
+          "properties": {
+            "rows": {
+              "type": "array",
+              "items": {}
+            },
+            "rowKey": {
+              "type": "string"
+            },
+            "colKey": {
+              "type": "string"
+            },
+            "field": {
+              "type": "string"
+            },
+            "agg": {
+              "type": "string",
+              "enum": [
+                "sum",
+                "avg",
+                "count",
+                "min",
+                "max"
+              ]
+            }
+          },
+          "required": [
+            "rows",
+            "rowKey",
+            "colKey"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number"
+              ]
+            }
+          }
+        }
+      },
+      "Top": {
+        "description": "The n rows with the largest field (\"asc\": the smallest)",
+        "params": {
+          "type": "object",
+          "properties": {
+            "rows": {
+              "type": "array",
+              "items": {}
+            },
+            "field": {
+              "type": "string"
+            },
+            "n": {
+              "type": "number"
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "desc",
+                "asc"
+              ]
+            }
+          },
+          "required": [
+            "rows",
+            "field",
+            "n"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "Between": {
+        "description": "Rows whose field is from min to max, both included; compares numbers, dates by day (\"YYYY-MM-DD\", ISO or a timestamp), or text. Leave min or max null for an open end",
+        "params": {
+          "type": "object",
+          "properties": {
+            "rows": {
+              "type": "array",
+              "items": {}
+            },
+            "field": {
+              "type": "string"
+            },
+            "min": {},
+            "max": {}
+          },
+          "required": [
+            "rows",
+            "field"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "Bucket": {
+        "description": "Rows per day, week (from Monday) or month of dateField, in date order, empty periods 0 for sum and count; key is \"YYYY-MM-DD\", or \"YYYY-MM\" for months",
+        "params": {
+          "type": "object",
+          "properties": {
+            "rows": {
+              "type": "array",
+              "items": {}
+            },
+            "dateField": {
+              "type": "string"
+            },
+            "unit": {
+              "type": "string",
+              "enum": [
+                "day",
+                "week",
+                "month"
+              ]
+            },
+            "field": {
+              "type": "string"
+            },
+            "agg": {
+              "type": "string",
+              "enum": [
+                "sum",
+                "avg",
+                "count",
+                "min",
+                "max"
+              ]
+            }
+          },
+          "required": [
+            "rows",
+            "dateField",
+            "unit"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": [
+                  "string",
+                  "number"
+                ]
+              },
+              "value": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "key",
+              "value"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "Cumulative": {
+        "description": "Copy of the rows with field replaced by its running total (field \"\" for a list of numbers)",
+        "params": {
+          "type": "object",
+          "properties": {
+            "rows": {
+              "type": "array",
+              "items": {}
+            },
+            "field": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "rows",
+            "field"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "MovingAvg": {
+        "description": "Copy of the rows with field replaced by the average of its last window values (field \"\" for a list of numbers)",
+        "params": {
+          "type": "object",
+          "properties": {
+            "rows": {
+              "type": "array",
+              "items": {}
+            },
+            "field": {
+              "type": "string"
+            },
+            "window": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "rows",
+            "field",
+            "window"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "array",
+          "items": {}
+        }
+      },
+      "Change": {
+        "description": "Percent change from previous to current, e.g. @Change(120, 100) is 20; null when previous is 0",
+        "params": {
+          "type": "object",
+          "properties": {
+            "current": {
+              "type": "number"
+            },
+            "previous": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "current",
+            "previous"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "Histogram": {
+        "description": "Counts numbers into equal-width bins as {key, value} rows: key is the bin's start, value the count; min and max fix the range, default the data's",
+        "params": {
+          "type": "object",
+          "properties": {
+            "values": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            },
+            "bins": {
+              "type": "number"
+            },
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "values",
+            "bins"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string"
+              },
+              "value": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "key",
+              "value"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "Stats": {
+        "description": "Summary of numbers, all zeros for an empty list",
+        "params": {
+          "type": "object",
+          "properties": {
+            "values": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          "required": [
+            "values"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "object",
+          "properties": {
+            "count": {
+              "type": "number"
+            },
+            "min": {
+              "type": "number"
+            },
+            "max": {
+              "type": "number"
+            },
+            "mean": {
+              "type": "number"
+            },
+            "median": {
+              "type": "number"
+            },
+            "stdev": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "count",
+            "min",
+            "max",
+            "mean",
+            "median",
+            "stdev"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "Sin": {
+        "description": "Sine of an angle in degrees",
+        "params": {
+          "type": "object",
+          "properties": {
+            "degrees": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "degrees"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "number"
+        }
+      },
+      "Cos": {
+        "description": "Cosine of an angle in degrees",
+        "params": {
+          "type": "object",
+          "properties": {
+            "degrees": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "degrees"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "number"
+        }
+      },
+      "PolarX": {
+        "description": "x of the point distance from cx at angle (degrees clockwise from 12 o'clock)",
+        "params": {
+          "type": "object",
+          "properties": {
+            "cx": {
+              "type": "number"
+            },
+            "distance": {
+              "type": "number"
+            },
+            "angle": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "cx",
+            "distance",
+            "angle"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "number"
+        }
+      },
+      "PolarY": {
+        "description": "y of the point distance from cy at angle (degrees clockwise from 12 o'clock)",
+        "params": {
+          "type": "object",
+          "properties": {
+            "cy": {
+              "type": "number"
+            },
+            "distance": {
+              "type": "number"
+            },
+            "angle": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "cy",
+            "distance",
+            "angle"
+          ],
+          "additionalProperties": false
+        },
+        "returns": {
+          "type": "number"
+        }
+      }
+    }
+  },
+  "promptOptions": {
+    "preamble": "You are Jig. A person is making a vector drawing on an artboard whose centre is always 500,500. It is 1000 by 1000 unless they resized it; its current edges come with each request. You never draw the artwork yourself: the drawing grows one part at a time, and for each request you build the interface that one part needs: ONE tool that lets them make it with their own hands, the way a craftsman is handed exactly the right instrument, or, when they want to choose, a Compare of options that each open as that tool.",
+    "additionalRules": [
+      "Output one program: root = Reply(ui, ideas), or root = Reply(ui, ideas, step) when a tool is open, with ideas = [\"…\", \"…\"] as the last line. Pick ui from what the person asked for. A Compare whenever they want to see more than one version: options, styles, ideas, alternatives, variations, takes, \"which looks better\", or a number of versions (\"3 of these\"), even of a single part. Never squeeze those into one tool's switch. A Canvas when they want the artboard itself bigger, longer, wider or in another ratio. A Draw when they ask to draw by hand. Otherwise a Tool to make or change one part: they operate it, and Apply adds its shapes to the drawing.",
+      "ONE PART AT A TIME. A drawing is made of layers: each Tool makes one part, the person shapes it with their own hands, and it becomes a layer before the next part is made. Never make the whole thing at once. When they name something built from several parts (a lighthouse, a clock, a cat, a sailing boat, a landscape), make only the part the others are built on (the tower, the clock face, the head without ears, the hull, the hills) and offer the rest as ideas. When the request itself lists several parts, make the first and offer the others. Title the Tool after the part it makes (\"Tower\", not \"Lighthouse\").",
+      "A part is what the person would move or delete as one thing. Matching things are one part (twelve hour marks, both ears, a pair of hands on a clock). Give shapes one named statement for it (tower), and a second or third only for a piece that means nothing on its own (the hub of a hand, the core of a sunburst), never for another part of the subject (a roof on the walls, a stripe round the tower).",
+      "Give the part 2 to 5 things to change in all: the knobs that matter most for this step, and one colour with 3 or 4 swatches, each with its own $variable ($towerHeight, $towerColor). The reply has to be short to arrive fast.",
+      "ideas are the next 2 or 3 parts, in the order you would build them, each one part in a few plain words the person could have typed (\"the lamp room on top\", \"a rock underneath\"). Never a change to the part you just made, and never something the drawing already has.",
+      "\"removed\" beside the open tool holds parts the person took out of it: never put them in your reply, unless the request asks for that part back.",
+      "A Compare is also about one part: versions of the tower, not of the whole lighthouse. It holds ONE Tool, written as its own statement and passed by name, and 2 to 4 Options. Each Option is a set of values for that Tool's $variables, so every option previews on the drawing and, once picked, stays editable with the same handles. Make the options differ visibly. When they need different shapes (numerals, bars, dots), declare $style, gate each style's shapes with Show($style == \"dots\", [...]) and its handles with a Show of the same condition, and set style in each Option to one of those exact values. Give each style the knobs its own shapes need.",
+      "A style switch inside a Compare's Tool is fine, so the person can still change their mind after picking; gate every style's shapes and handles with Show so only the chosen style draws.",
+      "Any subject is possible: a logo, a leaf, a gear, a landscape, lettering, a pattern. Pick the components that fit this part; do not reach for the same few.",
+      "Every value the person will want to adjust is a $variable with a sensible default, and the preview shapes read those $variables so the preview moves live.",
+      "Spatial values (position, size, radius, angle, length, count around a centre, the points of a free form) get a handle on the artboard, placed on the thing it changes. Put in panel only what cannot be dragged: the part's colour, a style, words. Expose only what matters for this step.",
+      "Place each knob where its effect shows: work out its position at the default values and check that it lands on the edge it moves, on the artboard, at least 40 from every other knob. A width or thickness uses WidthHandle centred on that part; never measure one from 500,500, which leaves the knob in the middle of the drawing. A CountHandle ring sits just outside or just inside the parts it counts and follows their size. Choose min and max so the part stays on the artboard.",
+      "For a free form, keep its points in a $variable list, draw it with Shape and give it a PointsHandle. Use 4 to 10 points. If it is symmetric, draw one half inside Mirror so both halves follow.",
+      "Bind handles and controls to bare $variables, e.g. AngleHandle($tilt, 500, 500, 300, \"Tilt\"). An expression in a bound slot cannot be dragged, and neither can an item of a list ($p[0]): give a point its own two $variables ($px, $py) with PointHandle, or keep several in one list with PointsHandle.",
+      "Build on the existing drawing: scene gives where each step and the open tool really are (measured boxes and centres, in artboard units), so place new parts against those; a layer's state holds the values the person set. Never redraw an existing layer, except the open tool when you are changing it. Draw only what was asked: no sky, ground or background of your own.",
+      "Never hide part of a shape under one painted in a background colour: the patch shows as soon as something else is behind it. Use Cut.",
+      "Coordinates are artboard units; stay inside the canvas edges given with the request, and draw backgrounds, skies, sea and ground with Backdrop. Angles are degrees clockwise from 12 o'clock, as in rotate(). Repeat around a centre with Radial, in a line with Repeat, along a drawn line with Along; place at an angle with @PolarX/@PolarY.",
+      "Name handles and controls in plain words that say which part they are for (\"Petal tip\", \"Tooth depth\", \"Core colour\").",
+      "Start values at what the request implies. Then end the Tool with assumed: up to 3 choices you made that the request left open and the person is most likely to want another way, a count, a style or a main colour before a size, each Assumed(\"12 teeth\", $teeth) with the one $variable that holds it. Any number in the words is that $variable's value. Never list what they asked for or have set themselves, and leave assumed out when nothing was left open."
+    ],
+    "examples": [
+      "root = Reply(leafTool, ideas)\nleafTool = Tool(\"Leaf\", \"Both halves mirror each other.\", [leaf], [base, outline], [leafTint], \"Add leaf\", [Assumed(\"Mid green\", $leafColor)])\n$base = 780\n$edge = [[500, 200], [400, 330], [370, 500], [430, 680]]\n$leafColor = \"#3f8f4a\"\nleaf = Mirror(\"vertical\", 500, [Shape(@Concat($edge, [[500, $base]]), false, true, $leafColor, $leafColor, 2)])\nbase = PointHandle(500, $base, \"Leaf base\")\noutline = PointsHandle($edge, \"Edge\")\nleafTint = Swatches($leafColor, [\"#3f8f4a\", \"#7bb662\", \"#c9a227\", \"#b5462e\"], \"Leaf colour\")\nideas = [\"a midrib down the middle\", \"a stem under it\", \"veins on each side\"]",
+      "root = Reply(ribTool, ideas, \"next\")\nribTool = Tool(\"Midrib\", \"Runs up the middle of the leaf.\", [rib], [tip, wide], [ribTint], \"Add midrib\", [Assumed(\"White midrib\", $ribColor)])\n$ribLength = 560\n$ribWidth = 6\n$ribColor = \"#ffffff\"\nrib = Line(500, 780, 500, 780 - $ribLength, $ribColor, $ribWidth)\ntip = LengthHandle($ribLength, 500, 780, 0, \"Midrib length\", 60, 580)\nwide = WidthHandle($ribWidth, 500, 780 - $ribLength * 0.3, 90, \"Midrib width\", 1, 40)\nribTint = Swatches($ribColor, [\"#ffffff\", \"#cfe8c9\", \"#1f4d2b\"], \"Midrib colour\")\nideas = [\"veins on each side\", \"a stem under it\"]",
+      "root = Reply(choices, ideas)\nchoices = Compare(\"Badge shapes\", \"Three shapes on your drawing; pick one, then resize and recolour it.\", badge, [round, hex, burst])\nbadge = Tool(\"Badge\", \"A plain badge, ready for lettering.\", [circle, hexagon, star], [size], [shape, color], \"Add badge\")\n$shape = \"round\"\n$r = 300\n$color = \"#1f3a5f\"\ncircle = Show($shape == \"round\", [Circle(500, 500, $r, $color)])\nhexagon = Show($shape == \"hex\", [Radial(6, 500, 500, [Shape([[500, 500], [500 - $r * 0.5, 500 - $r * 0.87], [500 + $r * 0.5, 500 - $r * 0.87]], true, false, $color, $color, 1)])])\nstar = Show($shape == \"burst\", [Radial(16, 500, 500, [Shape([[500 - $r * 0.2, 500 - $r * 0.78], [500, 500 - $r], [500 + $r * 0.2, 500 - $r * 0.78]], true, false, $color)]), Circle(500, 500, $r * 0.8, $color)])\nsize = RadiusHandle($r, 500, 500, \"Size\", 80, 460)\nshape = SegmentedControl($shape, [{value: \"round\", label: \"Round\"}, {value: \"hex\", label: \"Hexagon\"}, {value: \"burst\", label: \"Burst\"}])\ncolor = Swatches($color, [\"#1f3a5f\", \"#b5462e\", \"#c9a227\", \"#3f8f4a\"], \"Colour\")\nround = Option(\"Round\", {shape: \"round\"}, \"Classic seal\")\nhex = Option(\"Hexagon\", {shape: \"hex\", color: \"#3f8f4a\"}, \"Flat-sided, technical\")\nburst = Option(\"Burst\", {shape: \"burst\", r: 280, color: \"#b5462e\"}, \"Loud, sticker-like\")\nideas = [\"a ribbon under the badge\", \"lettering around the rim\"]"
+    ]
+  }
+}

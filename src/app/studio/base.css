@@ -1,0 +1,147 @@
+/* Jig's base. Every part of the interface is made of these, so whatever the model asks for already belongs.
+   1. Round is for what you drag. What you press is a soft rectangle.
+   2. Violet is for what you can grab and the value it holds. Nothing else is violet.
+   3. One surface: 8 of padding and corners of 16, so the corners of 8 inside run parallel to its edge.
+   4. A gap says how close two things are: 4 in a group, 8 between groups, 16 between surfaces.
+   5. A fill says what it is: none, a place to go; filled, something to do; white, the one step on; a well, a value. */
+.st-root, .in-root .in-card, .in-root .in-options, .in-root .in-base {
+  /* Light on dark, each one step up from the last */
+  --ground: #0b0b0e; --stage: #0f0f13; --surface: #18181d;
+  --fill: rgb(255 255 255 / 0.06); --fill-2: rgb(255 255 255 / 0.1); --fill-3: rgb(255 255 255 / 0.16);
+  --line: rgb(255 255 255 / 0.09);
+  --t1: #f4f4f6; --t2: #a8a8b4; --t3: #8c8c98;
+  --knob: #5b4bff; --knob-text: #a99fff; --danger: #ff8577;
+  --paper-ink: #0b0b0e; --paper-grey: #8a8a96; --paper-muted: #5f5f6b;
+  --edge: inset 0 0 0 1px var(--line); /* no shadow: surfaces stand beside each other, never on top */
+  /* Three heights: small in a sentence, usual, and large for the prompt and the tools */
+  --c-s: 24px; --c: 32px; --c-l: 40px;
+  --r-s: 6px; --r: 8px; --r-l: 16px;
+  --g1: 4px; --g2: 8px; --g3: 16px;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1); --spring: cubic-bezier(0.3, 1.9, 0.5, 1);
+}
+/* A finger needs more room */
+@media (max-width: 899px) {
+  .st-root { --c-s: 32px; --c: 44px; --c-l: 44px; }
+}
+
+/* ---------- Words: two sizes, and one larger for the prompt ---------- */
+.ui-title { font-size: 13px; line-height: 20px; }
+.ui-title { margin: 0; color: var(--t1); font-weight: 600; }
+.ui-note { margin: 0; color: var(--t2); font-size: 12px; line-height: 16px; font-weight: 400; }
+.ui-title, .ui-note { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* ---------- Surface: whatever floats ---------- */
+.ui-surface { padding: var(--g2); border-radius: var(--r-l); background: var(--surface); box-shadow: var(--edge); color: var(--t1); }
+
+/* ---------- Button: one shape, and its fill says what it is. Being on outranks being pointed at ---------- */
+.ui-btn {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none; min-width: 0; height: var(--c); padding: 0 12px;
+  border-radius: var(--r); background: none; color: var(--t2); font-size: 13px; line-height: 20px; font-weight: 500; white-space: nowrap; cursor: pointer;
+  transition: background-color 120ms, color 120ms;
+}
+.ui-btn:where(:hover:not(:disabled)) { background: var(--fill); color: var(--t1); }
+.ui-btn:is([aria-pressed="true"], [aria-expanded="true"], .is-on) { background: var(--fill-3); color: var(--t1); }
+.ui-btn.is-filled { background: var(--fill); color: var(--t1); }
+.ui-btn.is-filled:where(:hover:not(:disabled)) { background: var(--fill-2); }
+.ui-btn.is-filled:is([aria-pressed="true"], [aria-expanded="true"]) { background: var(--fill-3); }
+.ui-btn.is-main { background: var(--t1); color: var(--ground); font-weight: 600; }
+.ui-btn.is-main:where(:hover:not(:disabled)) { background: #fff; color: var(--ground); }
+.ui-btn.is-danger { color: var(--danger); }
+.ui-btn.is-icon { width: var(--c); padding: 0; }
+.ui-btn.is-small { height: var(--c-s); padding: 0 8px; border-radius: var(--r-s); font-size: 12px; line-height: 16px; }
+.ui-btn.is-small.is-icon { width: var(--c-s); padding: 0; }
+.ui-btn.is-large { height: var(--c-l); padding: 0 16px; }
+.ui-btn.is-large.is-icon { width: var(--c-l); padding: 0; }
+/* A row in a list: the whole width, read from the left */
+.ui-btn.is-row { width: 100%; justify-content: flex-start; padding: 0 8px; gap: 8px; text-align: left; }
+.ui-btn.is-row > :last-child:not(:first-child, svg:only-of-type) { min-width: 0; }
+.ui-btn > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ui-btn:disabled, [inert] .ui-btn { cursor: default; opacity: 0.4; }
+.ui-btn > svg { flex: none; }
+
+/* ---------- Field: a value in its well. The name and the number are one thing, so one drag anywhere on it changes it ---------- */
+.ui-field { display: flex; align-items: center; gap: var(--g2); min-width: 0; height: var(--c); padding: 0 8px; border-radius: var(--r); background: var(--fill); color: var(--t2); font-size: 13px; line-height: 20px; transition: background-color 120ms; }
+.ui-field > span { display: flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; white-space: nowrap; }
+.ui-field > span > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ui-field input { flex: 1 1 32px; min-width: 32px; width: 0; height: 100%; padding: 0; border: 0; background: none; color: var(--t1); font: inherit; font-weight: 500; font-variant-numeric: tabular-nums; text-align: right; outline: none; appearance: textfield; }
+.ui-field input::-webkit-inner-spin-button { display: none; }
+.ui-field:is(:hover, .is-linked) { background: var(--fill-2); }
+.ui-field.is-linked { color: var(--t1); }
+.ui-field:focus-within { background: var(--fill-2); box-shadow: inset 0 0 0 2px var(--knob-text); }
+.ui-field.is-scrub { cursor: ew-resize; touch-action: pan-y; user-select: none; }
+.ui-field.is-scrub input { touch-action: pan-y; }
+.ui-field.is-scrub input:not(:focus) { cursor: inherit; }
+/* Words are read from the left */
+.ui-field.is-words input { text-align: left; }
+.ui-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--g1); }
+.ui-pair > :only-child { grid-column: 1 / -1; }
+
+/* ---------- Group: a name over what it names, lined up with the names in the wells ---------- */
+.ui-stack { display: flex; flex-direction: column; gap: var(--g2); }
+.ui-group { display: flex; flex-direction: column; gap: var(--g1); min-width: 0; }
+.ui-label { padding: 0 8px; color: var(--t2); font-size: 12px; line-height: 16px; font-weight: 400; }
+.ui-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--g1); }
+
+/* ---------- Colour: a square to press ---------- */
+.ui-swatches { display: flex; flex-wrap: wrap; gap: var(--g2); padding: 4px 8px; } /* a card is just wide enough for six and the picker */
+.ui-swatch { position: relative; flex: none; width: 20px; height: 20px; border-radius: var(--r-s); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16); cursor: pointer; }
+.ui-swatch::before { content: ""; position: absolute; inset: -4px; border-radius: 50%; }
+.ui-swatch:is([aria-checked="true"], [data-on]) { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--t1); }
+.ui-swatch:is(:focus-visible, :focus-within) { outline: none; box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--knob); }
+.ui-swatch.is-none { background: linear-gradient(to top right, #fff 45%, #e30613 45% 55%, #fff 55%); }
+.ui-swatch.is-any { overflow: hidden; background: conic-gradient(#e30613, #f2a516, #3f8f4a, #1f7fd1, #8a3fb0, #e30613); }
+.ui-swatch.is-any input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+@media (max-width: 899px) {
+  .ui-swatch { width: 28px; height: 28px; }
+  .ui-swatches { gap: 16px; padding: 8px; }
+  .ui-swatch::before { inset: -8px; }
+}
+
+/* ---------- Switch: its thumb slides, so it is round ---------- */
+.ui-switch { display: flex; align-items: center; justify-content: space-between; gap: var(--g2); height: var(--c); padding: 0 8px; border-radius: var(--r); background: var(--fill); color: var(--t2); font-size: 13px; cursor: pointer; }
+.ui-switch:hover { background: var(--fill-2); }
+.ui-switch input { appearance: none; flex: none; position: relative; width: 28px; height: 16px; border-radius: 999px; background: var(--fill-3); cursor: pointer; transition: background-color 120ms; }
+.ui-switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--t1); transition: translate 180ms var(--ease-out); }
+.ui-switch input:checked { background: var(--knob); }
+.ui-switch input:checked::after { translate: 12px 0; }
+
+/* ---------- Tools: pictures in a row or a column ---------- */
+.ui-tools { display: flex; gap: var(--g1); }
+.ui-tools .is-after-gap { margin-left: 9px; }
+.ui-tools .is-after-gap::before { content: ""; position: absolute; left: -7px; top: 8px; bottom: 8px; width: 1px; background: var(--line); }
+.ui-tools.is-column { flex-direction: column; }
+.ui-tools.is-column .is-after-gap { margin: 9px 0 0; }
+.ui-tools.is-column .is-after-gap::before { left: 8px; right: 8px; top: -7px; bottom: auto; width: auto; height: 1px; }
+
+/* ---------- Tag: a word beside the pointer ---------- */
+.ui-tag, [data-tip]::after { padding: 4px 8px; border-radius: var(--r-s); background: var(--ground); box-shadow: 0 0 0 1px var(--line); color: var(--t1); font-size: 12px; line-height: 16px; font-weight: 400; white-space: pre; pointer-events: none; }
+
+/* OpenUI's slider and choices, set like the fields around them. Choices that don't fit on a line take another, so the one chosen is always in view. */
+.ui-surface .openui-intelligent-segmented-control { display: flex; flex-wrap: wrap; gap: var(--g1); width: 100%; height: auto; padding: 0; overflow: visible; border-radius: 0; background: none; box-shadow: none; }
+.ui-surface .openui-intelligent-segmented-control::before, .ui-surface .openui-intelligent-segmented-control::after { display: none; }
+.ui-surface .openui-button.openui-intelligent-button.openui-intelligent-segmented-control-option { flex: 1 1 auto; height: var(--c); min-height: 0; padding: 0 8px; border-radius: var(--r); background: var(--fill); color: var(--t2); font-size: 13px; line-height: 20px; font-weight: 500; box-shadow: none; }
+.ui-surface .openui-button.openui-intelligent-button.openui-intelligent-segmented-control-option:hover { background: var(--fill-2); color: var(--t1); }
+.ui-surface .openui-button.openui-intelligent-button.openui-intelligent-segmented-control-option:where(:nth-child(1):nth-last-child(n + 4), :nth-child(1):nth-last-child(n + 4) ~ *) { flex-basis: calc(50% - 2px); } /* four or more stand in twos */
+.ui-surface .openui-button.openui-intelligent-button.openui-intelligent-segmented-control-option[aria-checked="true"], .ui-surface .openui-button.openui-intelligent-button.openui-intelligent-segmented-control-option[aria-checked="true"]:hover { background: var(--fill-3); color: var(--t1); }
+.ui-surface .openui-intelligent-slider { padding: 4px 8px; }
+.ui-surface .openui-intelligent-slider-range { height: var(--c); min-height: 0; }
+.ui-surface .openui-intelligent-slider-label { color: var(--t2); font-size: 13px; line-height: 20px; font-weight: 400; }
+.ui-surface .openui-intelligent-slider-output { color: var(--t1); font-size: 13px; line-height: 20px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.ui-surface { --_openui-intelligent-segment-fill: var(--fill-3); }
+.ui-surface input[type="range"]::-webkit-slider-thumb { box-shadow: 0 0 0 2px #fff, 0 0 0 3px rgb(11 11 14 / 0.45); }
+.ui-surface input[type="range"]::-moz-range-thumb { box-shadow: 0 0 0 2px #fff, 0 0 0 3px rgb(11 11 14 / 0.45); }
+.ui-surface input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.12); }
+.ui-surface input[type="range"]:active::-moz-range-thumb { transform: scale(1.12); }
+
+/* Where the keyboard is: light enough to see on every fill, and at no weight, so a field can show it on its well instead */
+:where(.st-root, .ts-card) :focus-visible { outline: 2px solid var(--knob-text); outline-offset: 1px; }
+:where(.st-board) :focus-visible { outline-color: var(--knob); }
+
+/* ---------- Fade: more of it this way. Only on the side there is more ---------- */
+@property --fade-a { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --fade-b { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes ui-fade { from { --fade-a: 0px; --fade-b: 24px; } 12% { --fade-a: 24px; } 88% { --fade-b: 24px; } to { --fade-a: 24px; --fade-b: 0px; } }
+.ui-fade-x { overflow-x: auto; scrollbar-width: none; mask-image: linear-gradient(to right, transparent, #000 var(--fade-a), #000 calc(100% - var(--fade-b)), transparent); animation: ui-fade linear both; animation-timeline: scroll(self inline); }
+.ui-fade-y { overflow-y: auto; scrollbar-width: none; mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-a), #000 calc(100% - var(--fade-b)), transparent); animation: ui-fade linear both; animation-timeline: scroll(self block); }
+@supports not (animation-timeline: scroll()) { .ui-fade-x, .ui-fade-y { animation: none; scrollbar-width: thin; scrollbar-color: var(--fill-3) transparent; } }
+@media (prefers-reduced-motion: reduce) { .ui-btn, .ui-field, .ui-switch input, .ui-switch input::after { transition: none; } }
