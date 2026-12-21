@@ -2,11 +2,11 @@
 
 Prompting is a poor way to make things: Jig builds what you describe with a control for every part, so you can grab, drag and fine-tune it by hand.
 
-![A clock being drawn in Jig. Each part is a step in the sidebar, and the open part has its knobs on the drawing and its values on the right.](docs/jig.png)
+![A clock being drawn in Jig. Each step is listed in the sidebar, and the open one has its knobs on the drawing and its values on the right.](docs/jig.png)
 
 In a workshop, a jig is a tool you build to make one particular part. Here the model builds it. Ask for a clock and you get a tool for the clock's face, with a knob on the drawing for its size and a slider for its rim. Drag until it looks right, then ask for the hands. The face is saved as a step, and the hands arrive with knobs of their own.
 
-Jig is built with [OpenUI](https://www.openui.com). None of the tools are written in advance: each one is a short OpenUI Lang program that the model writes for the part you asked for.
+Jig is built with [OpenUI](https://www.openui.com). None of the tools are written in advance: each one is a short OpenUI Lang program that the model writes for what you asked for.
 
 ## Run it
 
@@ -61,13 +61,9 @@ ideas = ["hour marks around the rim", "two hands set to now", "a red second hand
 
 The circle reads `$r` and the knob writes it. That shared variable is the whole connection between a control and the drawing, so once the program has arrived, dragging never waits for the model.
 
-A saved step is this program plus the values you set. Clicking a step runs the program again, which is why every part stays editable by hand or by asking.
+A saved step is this program plus the values you set. Clicking a step runs the program again, which is why every step stays editable by hand or by asking.
 
-Every reply starts by saying what it does and to which step: add a part, change one, edit several, press one of Jig's buttons, or ask a question. The model gets the numbered list of steps for this, with each one's name, pieces, values and measured position.
-
-Changes to several steps are named actions, such as `Recolour([1, 2], "#111111", "#e8eaf0")` or `Delete([4])`. Jig carries them out in code, so a step that isn't named can't change, and one undo takes the whole request back. If a request could have meant something else, the other reading is offered under the prompt.
-
-New parts still come one at a time. Code also checks each tool: it removes knobs that move nothing, drops claims about assumptions that don't match the drawing, and keeps anything you drew by hand when the model revises a tool.
+[How Jig works](docs/how-jig-works.md) explains the rest on one page: what each word means, what happens to a request, what the model decides and what code guarantees, and where to fix things.
 
 Open http://localhost:3000/studio/inside to see every component running, the program behind each one, and the full system prompt.
 
@@ -78,8 +74,8 @@ Open http://localhost:3000/studio/inside to see every component running, the pro
 | `src/lib/studio/library.tsx`     | The components the model can use, and the rules and examples it is given      |
 | `src/app/api/studio/route.ts`    | Sends a request to OpenUI Gateway and streams the program back                |
 | `src/app/studio/studio.tsx`      | The studio: steps, undo, selection and requests                               |
-| `src/app/studio/zoom.ts`         | Going into one part of a tool and back out                                    |
-| `src/lib/studio/program.ts`      | Reads and edits programs: names, parts, assumptions, drawings made by hand    |
+| `src/app/studio/zoom.ts`         | Going into one piece of a step and back out                                   |
+| `src/lib/studio/program.ts`      | Reads and edits programs: names, pieces, assumptions, drawings made by hand   |
 | `src/lib/studio/actions.ts`      | Carries out changes to steps that are already in the drawing                  |
 | `src/lib/studio/check.ts`        | Finds mistakes the parser can't, such as a knob that is off the canvas        |
 | `src/lib/studio/samples.ts`      | The tools used without a key                                                  |
@@ -95,7 +91,7 @@ npm run lint
 npm run format:check
 ```
 
-`npm run check` runs every sample, prompt example and Inside demo through the OpenUI parser, then tests the rules above. It needs no key.
+`npm run check` runs every sample, prompt example and Inside demo through the OpenUI parser, then tests the code in `src/lib/studio`. It needs no key.
 
 ## Limits
 

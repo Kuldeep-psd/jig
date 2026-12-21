@@ -150,3 +150,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Jig's own words
+
+Use the words in `docs/how-jig-works.md`, one per thing, on screen, in code and in what the model is told. When you add or rename a concept, a kind of reply or a rule, update that page in the same commit.
