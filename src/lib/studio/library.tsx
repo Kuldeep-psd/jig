@@ -619,6 +619,7 @@ function useDrag(onMove: (x: number, y: number) => void, link?: string) {
   const host = useHost();
   const [active, setActive] = useState(false);
   const from = useRef<[number, number] | null>(null); // where a press began, until it turns into a drag
+  const off = useRef([0, 0]); // from the pointer to the knob's centre, so it doesn't jump to the pointer
   const bind = {
     onPointerDown: (e: RPointerEvent<SVGElement>) => {
       if (!host?.handleLayer || e.button) return;
@@ -633,6 +634,8 @@ function useDrag(onMove: (x: number, y: number) => void, link?: string) {
       (e.target as Element).setPointerCapture(e.pointerId);
       setActive(true);
       from.current = [e.clientX, e.clientY];
+      const b = e.currentTarget.getBoundingClientRect();
+      off.current = [b.x + b.width / 2 - e.clientX, b.y + b.height / 2 - e.clientY];
     },
     onPointerMove: (e: RPointerEvent<SVGElement>) => {
       if (
@@ -647,8 +650,9 @@ function useDrag(onMove: (x: number, y: number) => void, link?: string) {
         .closest(".st-stage:not(:has(.is-sizing))")
         ?.querySelector(".st-panel")
         ?.getBoundingClientRect();
-      const clientX = panel?.width ? Math.min(e.clientX, panel.left - 16) : e.clientX;
-      const [x, y] = toLocal(host.handleLayer, { clientX, clientY: e.clientY });
+      const at = e.clientX + off.current[0],
+        clientX = panel?.width ? Math.min(at, panel.left - 16) : at;
+      const [x, y] = toLocal(host.handleLayer, { clientX, clientY: e.clientY + off.current[1] });
       onMove(x, y);
     },
     onPointerUp: (e: RPointerEvent<SVGElement>) => {

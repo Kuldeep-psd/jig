@@ -224,7 +224,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
     setPiece(to);
     setDetail(undefined);
     setPositioning(false);
-    if (!to) leave();
+    if (!to && piece) leave(); // zooming in by hand is theirs to undo
   };
   /** Closes the details and returns focus to the button that opened them. */
   const opener = useRef<Element | null>(null);
@@ -271,9 +271,10 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
     go(null);
     setSelectedIds([]);
   }
-  function commit(next: Partial<Doc>) {
+  /** `join`: part of the change before it, so one undo takes back both. */
+  function commit(next: Partial<Doc>, join = false) {
     setHistory((h) => ({
-      past: [...h.past.slice(-99), h.doc],
+      past: join ? h.past : [...h.past.slice(-99), h.doc],
       doc: { ...h.doc, ...next },
       future: [],
     }));
@@ -291,6 +292,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
   /** Records an undo step. Call it before changing the open tool. */
   function note(snap = openTool()) {
     if (!snap) return;
+    if (press.current) press.current = "noted";
     setToolPast((p) => [...p.slice(-99), snap]);
     setToolFuture([]);
     setActive((a) => (a?.discarded ? { ...a, discarded: false } : a));
@@ -814,15 +816,18 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
         ? { ...l, place: placeWithin(place, l.place) }
         : l,
     );
-  function moveSelection(place: Place) {
+  function moveSelection(place: Place, join = false) {
     setMoving(null);
-    commit({
-      steps: moved(
-        steps,
-        selection.map((l) => l.id),
-        place,
-      ),
-    });
+    commit(
+      {
+        steps: moved(
+          steps,
+          selection.map((l) => l.id),
+          place,
+        ),
+      },
+      join,
+    );
   }
   const duplicateSelection = () => addCopies(selection, steps);
   function deleteSelection() {
@@ -992,6 +997,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
     void startVoice();
   }
   const askBox = useRef<HTMLInputElement>(null);
+  const typed = useRef(false); // something was typed in it since the last request
   useEffect(() => {
     // The newest words stay in sight.
     if (listening && askBox.current) askBox.current.scrollLeft = askBox.current.scrollWidth;
@@ -1183,9 +1189,15 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
           setPrompt("");
         } else if (typing && !streaming) {
           if (el?.closest(".ts-details, .ts-more")) shut();
-          else el?.blur();
+          if (document.activeElement === el) el?.blur();
         } else if (pressed.current?.moved || moving) letGo();
-        else if ((detail || positioning) && active && !streaming) shut();
+        else if (active && !streaming && press.current === "noted" && toolPast.length) {
+          // Remounting the tool ends the drag, with everything where it was.
+          press.current = null;
+          grab.current = null;
+          setToolPast((p) => p.slice(0, -1));
+          reopen(toolPast[toolPast.length - 1]);
+        } else if ((detail || positioning) && active && !streaming) shut();
         else if (inside && !streaming) go(null);
         else if (active || streaming) close();
         else if (selection.length) setSelectedIds([]);
@@ -1201,8 +1213,16 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
       }
       if (listening && e.key === "Enter" && !el?.closest("button, a, input, textarea, select"))
         return stopVoice();
-      if (typing || listening || streaming) return;
       const key = e.key.toLowerCase();
+      // Right after sending, the ask box is empty and has nothing of its own to undo.
+      const undoing =
+        el === askBox.current &&
+        !prompt &&
+        !typed.current &&
+        (e.metaKey || e.ctrlKey) &&
+        !e.altKey &&
+        key === "z";
+      if ((typing && !undoing) || listening || streaming) return;
       if ((e.metaKey || e.ctrlKey) && !e.altKey && key === "z") {
         e.preventDefault();
         if (e.shiftKey) redo();
@@ -1226,7 +1246,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
         if (active ? !placed : !still) return;
         e.preventDefault();
         if (active) typedPlace(to(placed!));
-        else moveSelection(to(still!));
+        else moveSelection(to(still!), e.repeat); // holding the key is one change
         return;
       }
       if ((e.key === "Delete" || e.key === "Backspace") && active && !handDrawing && !sizing) {
@@ -1309,7 +1329,10 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
         ? inside
         : null;
     if (within) setDetail(undefined);
-    else go(null);
+    else {
+      go(null);
+      leave(); // what is being made has to be in view
+    }
     const selected = selection.map((l) => steps.indexOf(l) + 1);
     setSelectedIds([]);
     letGo(); // a request can be sent in the middle of a drag
@@ -1332,8 +1355,9 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
     const show = (program: string) => {
       if (!base) setActive({ key, program, state: {}, editing: null });
     };
-    // Only a tool can be moved on from, and not when the person said they meant a change.
-    const canMoveOn = () => !!base && as !== "change" && isTool(base.program);
+    // Only a tool, or options made from one, can be moved on from, and not when the person said they meant a change.
+    const canMoveOn = () =>
+      !!base && as !== "change" && (isTool(base.program) || past.some((s) => isTool(s.program)));
     /** Saves the open tool as a step, and makes the reply a tool of its own. */
     const moveOn = () => {
       const next = settled(base),
@@ -1355,6 +1379,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
       follow.current = undefined;
       setActive(null);
       go(null);
+      leave();
       setJob({ text, refine: false });
     };
     // Measured positions, so the model doesn't have to work them out from the programs.
@@ -1489,6 +1514,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
           throw new Error(body?.error?.message ?? `HTTP ${res.status}`);
         }
         const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+        let answered = false;
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
@@ -1798,7 +1824,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
         making={
           sizing || (active ? active.editing != null : !streaming)
             ? undefined
-            : streaming
+            : streaming && !refining
               ? null
               : titleIn(active?.program ?? "", "New")
         }
@@ -1807,7 +1833,11 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
         onUndo={canUndo ? undo : undefined}
         onRedo={!streaming && !handDrawing && canRedo ? redo : undefined}
         onCanvas={sizing ? undefined : () => openCanvas()}
-        onStep={(i, more) => (more ? toggle(i) : openStep(i))}
+        onStep={(i, more) => {
+          if (more) return toggle(i);
+          leave(); // it may be out of sight
+          openStep(i);
+        }}
         onMove={moveStep}
         onRename={rename}
         onExport={
@@ -1892,6 +1922,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
                   {/* Under the knobs, so a knob near a corner is the one you take */}
                   {framed && outline && placed && (
                     <Frame
+                      key={active.key}
                       box={outline}
                       place={placed}
                       unit={unit}
@@ -2053,6 +2084,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
             if (listening) return stopVoice();
             if (streaming) return;
             setPrompt("");
+            typed.current = false;
             ask(prompt);
           }}
         >
@@ -2075,7 +2107,10 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
               ref={askBox}
               data-voice={listening ? voice : undefined}
               value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
+              onChange={(e) => {
+                typed.current = true;
+                setPrompt(e.target.value);
+              }}
               placeholder={
                 voice !== "off"
                   ? HEARING[voice]

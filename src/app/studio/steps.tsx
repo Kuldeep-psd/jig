@@ -28,7 +28,7 @@ export function Steps({
   steps: { id: string; title: string }[];
   listRef: Ref<HTMLOListElement>;
   isOn: (i: number) => boolean;
-  /** The step not yet saved: its title, or null while it is still being made. Undefined when there is none. */
+  /** The step not yet saved: its title, or null while a new one is still being made. Undefined when there is none. */
   making?: string | null;
   canvas: { w: number; h: number; isOpen: boolean };
   /** A request is in flight, so nothing here can be used. */
@@ -173,6 +173,10 @@ export function Steps({
                 onDoubleClick={() => setNaming(step.id)}
                 onKeyDown={(e) => {
                   if (e.key === "F2") setNaming(step.id);
+                  if (e.key === "Escape" && drag) {
+                    e.stopPropagation(); // it cancels the drag, and leaves the open tool alone
+                    drop(false);
+                  }
                 }}
               >
                 <span className="st-num">{i + 1}</span>
