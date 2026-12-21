@@ -1,8 +1,11 @@
 "use client";
 
-import { useRef, useState, type PointerEvent, type Ref } from "react";
+import { useRef, useState, useSyncExternalStore, type PointerEvent, type Ref } from "react";
 
 import { Icon, ICONS, Mark } from "@/lib/studio/look";
+
+const never = () => () => {};
+const onMac = () => /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 /** The sidebar: undo and redo, the canvas size, the steps made so far, and export. */
 export function Steps({
@@ -12,7 +15,6 @@ export function Steps({
   making,
   canvas,
   busy,
-  isMac,
   onUndo,
   onRedo,
   onCanvas,
@@ -29,7 +31,6 @@ export function Steps({
   canvas: { w: number; h: number; isOpen: boolean };
   /** A request is in flight, so nothing here can be used. */
   busy: boolean;
-  isMac: boolean;
   /** These four are undefined when there is nothing for them to do. */
   onUndo?: () => void;
   onRedo?: () => void;
@@ -39,6 +40,8 @@ export function Steps({
   onMove: (from: number, to: number) => void;
   onRename: (i: number, title: string) => void;
 }) {
+  // The server can't know the computer, so it draws the Mac keys.
+  const isMac = useSyncExternalStore(never, onMac, () => true);
   const [naming, setNaming] = useState<string | null>(null);
   // Dragging a step up or down the list. `to` is where it would land.
   const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);

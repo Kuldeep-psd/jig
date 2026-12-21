@@ -646,30 +646,6 @@
 .st-pen {
   display: none;
 }
-.st-keyhint {
-  display: none;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-  color: var(--t3);
-  font-size: 12px;
-  white-space: nowrap;
-}
-.st-keyhint kbd {
-  display: inline-grid;
-  place-items: center;
-  height: 20px;
-  padding: 0 6px;
-  border-radius: var(--r-s);
-  background: var(--fill-2);
-  color: var(--t1);
-  font: inherit;
-}
-@media (min-width: 1100px) and (pointer: fine) {
-  .st-bar:has(input:focus:placeholder-shown:not([data-quick])) .st-keyhint {
-    display: flex;
-  }
-}
 /* Always as tall as a small button, so the canvas doesn't move when a hint comes and goes */
 .st-status {
   display: flex;
@@ -696,14 +672,12 @@
 .st-status svg {
   flex: none;
 }
-/* Talking: Claude's quick write or the browser's own, one look for both */
-.st-bar:has(input[data-quick="listening"]),
+/* Talking */
 .st-bar:has(.st-mic[aria-pressed="true"]) {
   box-shadow:
     0 0 0 1px var(--knob),
     0 0 0 4px rgb(91 75 255 / 0.18);
 }
-.st-bar:has(input[data-quick="listening"])::after,
 .st-bar:has(.st-mic[aria-pressed="true"])::after {
   content: "";
   position: absolute;
@@ -715,14 +689,14 @@
   background: var(--knob);
   animation: st-breathe 1.4s ease-in-out infinite;
 }
-.st-bar:is(:has(input[data-quick]), :has(.st-mic[aria-pressed="true"])) input::placeholder {
+.st-bar input[data-voice]:not([data-voice="opening"])::placeholder {
   color: var(--knob-text);
 }
-.st-bar:has(input[data-quick="writing"]) {
+.st-bar:has(input[data-voice="writing"]) {
   box-shadow: 0 0 0 1px rgb(91 75 255 / 0.5);
   overflow: hidden;
 }
-.st-bar:has(input[data-quick="writing"])::after {
+.st-bar:has(input[data-voice="writing"])::after {
   content: "";
   position: absolute;
   left: 0;
@@ -749,7 +723,7 @@
     left: 100%;
   }
 }
-/* The browser's own listening: the microphone becomes a live knob */
+/* The microphone becomes a live knob */
 .st-mic-live {
   width: 12px;
   height: 12px;
@@ -1632,7 +1606,7 @@
     animation: none !important;
     transform: none !important;
   }
-  .st-bar:has(input[data-quick="writing"])::after {
+  .st-bar:has(input[data-voice="writing"])::after {
     left: 35%;
   }
   .st-board,

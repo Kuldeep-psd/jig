@@ -67,7 +67,6 @@ import { StepSlot, SavedStep } from "./saved-step";
 import { Pip, type Lead, type PipMode } from "./pip";
 import { ProgressList } from "./progress-list";
 import { linesOf, measured, SelectionCard, touches, useSelectionBox } from "./select";
-import { useQuickWrite, useQuickWriteLabel } from "./quickwrite";
 import { Steps } from "./steps";
 import { useVoice, type Voice } from "./voice";
 import { Welcome } from "./welcome";
@@ -991,21 +990,17 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
     setStatus("");
     void startVoice();
   }
-  // Text dictated with Claude's quick write is sent as soon as it has been typed in.
   const askBox = useRef<HTMLInputElement>(null);
   useEffect(() => {
     // The newest words stay in sight.
     if (listening && askBox.current) askBox.current.scrollLeft = askBox.current.scrollWidth;
   }, [listening, prompt]);
-  const quickKey = useQuickWriteLabel();
-  const quick = useQuickWrite(
-    askBox,
-    (text) => {
-      setPrompt("");
-      void ask(text);
-    },
-    !streaming && !listening,
-  );
+  const hearing =
+    voice === "off"
+      ? ""
+      : voice === "writing" && speechModel
+        ? "Google is writing down what you said…"
+        : HEARING[voice];
   // Hovering or focusing a knob highlights its row in the card, and the other way round.
   useEffect(() => {
     let on = "";
@@ -1082,9 +1077,9 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
       ? making === "edit"
         ? "wait"
         : making
-      : quick === "writing" || voice === "writing"
+      : voice === "writing"
         ? "writing"
-        : quick === "listening" || voice === "listening"
+        : voice === "listening"
           ? "listening"
           : prompt
             ? "awake"
@@ -1798,7 +1793,6 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
         }
         canvas={{ w: canvasBox.w, h: canvasBox.h, isOpen: sizing }}
         busy={streaming}
-        isMac={quickKey !== "Right Ctrl"}
         onUndo={canUndo ? undo : undefined}
         onRedo={!streaming && !handDrawing && canRedo ? redo : undefined}
         onCanvas={sizing ? undefined : () => openCanvas()}
@@ -2068,37 +2062,23 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
             </button>
             <input
               ref={askBox}
-              data-quick={quick === "idle" ? undefined : quick}
+              data-voice={listening ? voice : undefined}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               placeholder={
-                quick === "listening"
-                  ? "Listening with Claude. Say what you want to make"
-                  : quick === "writing"
-                    ? "Claude is writing it down…"
-                    : listening
-                      ? HEARING[voice]
-                      : comparing
-                        ? 'Change these options: "bolder", "try a fourth"…'
-                        : inside
-                          ? `Change ${words(inside)}: "thinner", "another colour"…`
-                          : active && !sizing
-                            ? "Change this step, or say what comes next…"
-                            : "What do you want to make next?"
+                listening
+                  ? hearing
+                  : comparing
+                    ? 'Change these options: "bolder", "try a fourth"…'
+                    : inside
+                      ? `Change ${words(inside)}: "thinner", "another colour"…`
+                      : active && !sizing
+                        ? "Change this step, or say what comes next…"
+                        : "What do you want to make next?"
               }
               aria-label="Ask for a tool"
               readOnly={streaming || listening}
             />
-            {quickKey && (
-              <span className="st-keyhint" aria-hidden="true">
-                Hold <kbd>{quickKey}</kbd> to talk
-              </span>
-            )}
-            {quickKey && (
-              <span id="st-quick" className="st-sr">
-                Or hold {quickKey} for Claude&apos;s quick write
-              </span>
-            )}
             <button
               type="button"
               className="ui-btn is-icon is-large st-mic"
@@ -2106,10 +2086,7 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
               disabled={streaming || voice === "writing"}
               aria-pressed={voice === "listening"}
               aria-label={listening ? "Send what I said" : "Speak instead of typing"}
-              aria-describedby={quickKey ? "st-quick" : undefined}
-              data-tip={
-                quickKey && !listening ? `Or hold ${quickKey} for Claude's quick write` : undefined
-              }
+              data-tip={listening ? undefined : "Speak instead of typing"}
             >
               {listening ? <i className="st-mic-live" /> : <Icon d={ICONS.mic} />}
             </button>
@@ -2136,6 +2113,8 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
             {status ||
               (voice === "listening" ? (
                 "Take your time. Press Go when you're done, or Esc to drop it."
+              ) : voice === "writing" && prompt ? (
+                hearing
               ) : handDrawing ? (
                 [
                   handDrawing.into &&

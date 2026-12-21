@@ -43,7 +43,7 @@ Say the clock face is open and you type "two hands".
 6. **You drag.** A knob changes a value and the shapes that read it move. The model isn't asked.
 7. **You add it, or ask for something else.** Either way the hands become step 2.
 
-You can say the request instead of typing it. Jig listens until you press Go, however long you pause, then sends everything you said as one request. The model works out what you settled on, so "no wait, not the face, the hands" is fine. This is `voice.ts`. With a Google key, `api/voice/route.ts` sends the recording to Google's speech model, which should hear better than the browser does.
+You can say the request instead of typing it. Jig listens until you press Go, however long you pause, then sends everything you said as one request. The model works out what you settled on, so "no wait, not the face, the hands" is fine. This is `voice.ts`. With a Google key, `api/voice/route.ts` sends the recording to Google's speech model, which hears better than the browser does.
 
 Not every request makes a step. The model picks one kind of reply:
 
