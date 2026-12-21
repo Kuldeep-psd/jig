@@ -96,6 +96,7 @@ export async function POST(req: Request) {
     reasoning: "low",
     // Gateway answers every billing refusal with a 429, so a retry would only delay its message.
     maxRetries: 0,
+    // Don't forbid notes before the program: they are where it works out positions, and without them windows ran past walls.
     // "Straight away" matters: without it the model thinks for several seconds before revising an open tool.
     prompt: `Reply with the program straight away. ${INSTRUCTION[asked]}${within}\n\nRequest: ${prompt}\n\nCanvas edges; scene, where each step and the open tool really are on the canvas (measured boxes, canvas units); the drawing so far (each saved step: the tool that made it and the values the person set); and recent, the last requests and what came of them, oldest first:\n${context}`,
     abortSignal: req.signal,
@@ -110,6 +111,10 @@ export async function POST(req: Request) {
           controller.enqueue(
             STREAM_ERROR +
               ((part.error as { message?: string } | null)?.message || String(part.error)),
+          );
+        else if (part.type === "finish" && part.finishReason === "length")
+          controller.enqueue(
+            `${STREAM_ERROR}The reply was too long to finish. Ask for less at once.`,
           );
       },
     }),

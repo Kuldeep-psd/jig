@@ -39,7 +39,7 @@ Say the clock face is open and you type "two hands".
 2. **The server sends it to the model** through OpenUI Gateway, with the component list and the rules, and streams the reply back. This is `route.ts`. The components and rules are in `library.tsx`.
 3. **The first line of the reply says which step it is for.** Here it is a new one, so the clock face is saved as step 1. `aimOf` in `reply.ts` reads this while the rest is still arriving.
 4. **The tool is drawn as it arrives.** OpenUI's renderer runs each line with the components in `library.tsx`.
-5. **Code tidies the finished reply.** `tidied` in `check.ts` takes out knobs that move nothing and assumptions that don't match the drawing.
+5. **Code tidies the finished reply.** `programIn` in `reply.ts` keeps the model's own answer if it works. Gateway can add corrected copies after it, but writes them without knowing what you asked for, so they are only a fallback. `tidied` in `check.ts` takes out knobs that move nothing and assumptions that don't match the drawing.
 6. **You drag.** A knob changes a value and the shapes that read it move. The model isn't asked.
 7. **You add it, or ask for something else.** Either way the hands become step 2.
 
@@ -74,6 +74,7 @@ Nothing in the left column is guaranteed. "Make one part at a time" and "don't p
 | What you see                                      | Where to look                                                                                                  |
 | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | It fakes a shape, or a change wrecks the shape    | A component is missing or lacks a setting: `library.tsx`                                                       |
+| A reply comes out blank, or as something else     | `programIn` in `reply.ts`                                                                                      |
 | It misreads requests, or makes too much at once   | The rules at the end of `library.tsx`, and `route.ts`                                                          |
 | An edit across steps goes wrong                   | `actions.ts`                                                                                                   |
 | Pieces, assumptions or hand-drawn shapes go wrong | `program.ts`                                                                                                   |

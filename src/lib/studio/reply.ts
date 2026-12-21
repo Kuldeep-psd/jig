@@ -1,9 +1,9 @@
 // Reading a reply from the model: which interface it holds, what it offers next, and what carries over from the tool it replaces.
-import { createParser, parseMessage } from "@openuidev/react-lang";
+import { createParser } from "@openuidev/react-lang";
 
 import { bounds, type CanvasSize } from "./geometry";
 import { library, PIECES_OFF } from "./library";
-import { withoutPieces } from "./program";
+import { isUsable, withoutPieces } from "./program";
 
 export type State = Record<string, unknown>;
 
@@ -23,13 +23,43 @@ const parser = createParser(library.toJSONSchema(), library.root);
 export const parse = (program: string) => parser.parse(program);
 const read = (program: string) => parse(program) as unknown as Parsed;
 
+/** Gateway frames a reply with lines that start like this. A reply it corrects gets one more content section per try. */
+const MARK = "]]>openui:";
+
+/** The program in one section: from its root line on, without anything the model wrote around it. */
+function programOf(section: string) {
+  const body = section.split("]]>")[0]; // also cuts a marker that is still arriving
+  // Notes before the program can hold an apostrophe, which the parser reads as a string that never ends.
+  const at = body.search(/^[ \t]*root\s*=/m);
+  const from = at < 0 ? body.search(/^[ \t]*\$?[A-Za-z_]\w*\s*=[^=]/m) : at;
+  return from < 0
+    ? ""
+    : body
+        .slice(from)
+        .split(/^[ \t]*```/m)[0]
+        .trim();
+}
+
 /**
- * The program inside a reply. Gateway marks up its messages and appends corrected versions as later content
- * sections, of which parseMessage keeps the last. A code fence is dropped if the model wrote one.
+ * The program inside a reply, whole or still arriving. The model's own answer counts whenever it can be used:
+ * Gateway writes its corrections without knowing what was asked, so they can be for another shape altogether.
  */
-export function programIn(text: string, streaming = false) {
-  const body = parseMessage(text, { streaming }).content;
-  return (body.match(/```[\w-]*\n([\s\S]*?)(?:```|$)/)?.[1] ?? body).trim();
+export function programIn(text: string) {
+  const [own = "", ...corrected] = text
+    .split(/\]\]>openui:content[^\n]*(?:\n|$)/)
+    .map(programOf)
+    .filter(Boolean);
+  if (!corrected.length || isUsable(uiOf(own))) return own;
+  return corrected.findLast((p) => isUsable(uiOf(p))) ?? corrected[corrected.length - 1];
+}
+
+/** How far a reply has got: `answered` once the model's own answer is whole, `ended` once nothing more is coming. */
+export function progressOf(text: string) {
+  const framed = text.startsWith(MARK);
+  return {
+    answered: framed && text.indexOf(MARK, MARK.length) > 0,
+    ended: !framed || text.includes(`${MARK}end`),
+  };
 }
 
 /** The interface the reply picked: a Tool, a Compare, a Canvas or a Draw. */

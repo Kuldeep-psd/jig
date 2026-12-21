@@ -53,6 +53,7 @@ import {
   isTool,
   parse,
   programIn,
+  progressOf,
   titleIn,
   uiOf,
   type State,
@@ -1499,10 +1500,18 @@ export default function Studio({ speechModel = false }: { speechModel?: boolean 
               program += more.value;
             throw new Error(program.slice(failed + 1));
           }
-          const soFar = programIn(program, true);
+          const soFar = programIn(program);
           steer(soFar);
           show(soFar);
+          // Gateway can go on for seconds correcting an answer that already works.
+          if (progressOf(program).answered && isUsable(uiOf(soFar))) {
+            answered = true;
+            void reader.cancel().catch(noop);
+            break;
+          }
         }
+        if (!answered && !progressOf(program).ended)
+          throw new Error("The reply was cut off before it was finished. Ask again.");
       }
       if (ctrl.signal.aborted) return;
       program = named(programIn(program));

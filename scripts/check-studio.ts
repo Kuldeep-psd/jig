@@ -45,6 +45,7 @@ import {
   withSoundAssumptions,
   type HandShape,
 } from "../src/lib/studio/program";
+import { programIn, progressOf } from "../src/lib/studio/reply";
 import { SAMPLE_TOOLS, sampleFor } from "../src/lib/studio/samples";
 
 let passed = 0,
@@ -742,6 +743,57 @@ for (const [name, program] of Object.entries(OPENUI_DEMOS)) {
       ? ["does not use it"]
       : [...meta.errors, ...meta.unresolved, ...meta.orphaned],
   );
+}
+
+// ---------- Reading a reply: the model's own answer, whatever is written around it ----------
+{
+  const MARK = "]]>openui:content?thesys=true\n",
+    END = "\n]]>openui:end",
+    own = [
+      'root = Reply(tool, ["a stem"], "next")',
+      'tool = Tool("Petals", "Drag the tip.", [petal], [tip], [], "Add petals")',
+      "$len = 300",
+      'petal = Ellipse(500, 500 - $len / 2, 60, $len / 2, "#d6249f")',
+      'tip = LengthHandle($len, 500, 500, 0, "Length", 100, 450)',
+    ].join("\n"),
+    other =
+      'root = Reply(Tool("Centre", "Drag the edge.", [Circle(500, 500, 60, "#f5c542")], [], [], "Add centre"))',
+    broken = "root = Reply(tool)",
+    note = "The open tool is a petal's ring, so I'll make a \"next\" one.\n\n";
+  const reads = (name: string, reply: string, want: string) =>
+    check(name, programIn(reply) === want ? [] : [programIn(reply)]);
+  reads("a bare program", own, own);
+  reads("a framed program", MARK + own + END, own);
+  reads("a program in a code fence", `${MARK}\`\`\`openui-lang\n${own}\n\`\`\`${END}`, own);
+  reads("notes with an apostrophe before the program", MARK + note + own + END, own);
+  reads("a correction that isn't needed", MARK + note + own + "\n" + MARK + other + END, own);
+  reads("a correction with no line break before it", MARK + own + MARK + other + END, own);
+  reads(
+    "a correction of an answer that can't be used",
+    MARK + broken + "\n" + MARK + other + END,
+    other,
+  );
+  reads(
+    "a last try that is worse",
+    MARK + broken + "\n" + MARK + other + "\n" + MARK + broken + END,
+    other,
+  );
+  reads("only notes", MARK + note + END, "");
+  check(
+    "a reply is read the same however it is cut into chunks",
+    Array.from({ length: own.length }, (_, i) =>
+      programIn(MARK + note + own.slice(0, i + 1)),
+    ).filter((p) => p && !own.startsWith(p) && !"root".startsWith(p)),
+  );
+  const progress = (name: string, reply: string, want: ReturnType<typeof progressOf>) =>
+    check(
+      name,
+      JSON.stringify(progressOf(reply)) === JSON.stringify(want) ? [] : [progressOf(reply)],
+    );
+  progress("a reply still arriving", MARK + own, { answered: false, ended: false });
+  progress("an answer being corrected", MARK + own + "\n" + MARK, { answered: true, ended: false });
+  progress("a finished reply", MARK + own + END, { answered: true, ended: true });
+  progress("a reply without a frame", own, { answered: false, ended: true });
 }
 
 // ---------- One part per reply: the examples teach it, so they keep to it ----------
