@@ -97,7 +97,7 @@ const around = (boxes: (Box | null | undefined)[]): [number, number] => {
 
 /**
  * Carries out an Edit. `idOf` turns a step's number, as the model was given it, into its id;
- * `boxOf` is where that step was measured on the artboard.
+ * `boxOf` is where that step was measured on the canvas.
  */
 export function applyEdit(
   before: Step[],
@@ -200,7 +200,7 @@ export function applyEdit(
       steps = next;
     } else if (typeName === "Delete" && props.steps != null) {
       steps = steps.filter((s) => !which.includes(s));
-      did("Removed", which);
+      did("Deleted", which);
     }
   }
   return { steps, did: done.map(({ verb, titles }) => `${verb} ${listed(titles)}.`), now };

@@ -1,7 +1,7 @@
 /* How Jig's parts share the window. What each one looks like is in base.css.
    Five places, each with one job, and none of them moves or changes size with what is open:
-   the rail on the left is the drawing and its steps, the tools draw by hand, the paper is in the middle, the prompt is under it,
-   and the panel on the right is whatever is open: its name and parts, its values, and what you can do with it. */
+   the rail on the left is the drawing and its steps, the tools draw by hand, the canvas is in the middle, the prompt is under it,
+   and the panel on the right is whatever is open: its name and pieces, its values, and what you can do with it. */
 .st-root {
   --rail: 240px;
   --panel: 264px;
@@ -171,7 +171,7 @@
   margin-top: auto;
 }
 
-/* ---------- The window: the tools, the paper over the prompt, and the panel ---------- */
+/* ---------- The window: the tools, the canvas over the prompt, and the panel ---------- */
 .st-main {
   position: relative;
   display: grid;
@@ -188,7 +188,7 @@
   align-self: center;
   z-index: 2;
 }
-/* Everything but the tools and the prompt, so a drag can start beside the paper */
+/* Everything but the tools and the prompt, so a drag can start beside the canvas */
 .st-stage {
   grid-area: 1 / 2 / -1 / -1;
   position: relative;
@@ -286,7 +286,7 @@
     justify-content: flex-start;
     padding: 0 8px;
   }
-  /* Its parts, listed under its name like the steps under the drawing */
+  /* Its pieces, listed under its name like the steps under the drawing */
   .st-panel .ts-parts {
     flex: none;
     flex-direction: column;
@@ -449,7 +449,7 @@
   align-items: center;
   gap: var(--g1);
 }
-/* The part you are in and the way to take it out are one thing */
+/* The piece you are in and the way to take it out are one thing */
 .ts-parts li[data-here] {
   gap: 0;
   padding-right: 4px;
@@ -670,7 +670,7 @@
     display: flex;
   }
 }
-/* Always as tall as a small button, so the paper doesn't move when a hint comes and goes */
+/* Always as tall as a small button, so the canvas doesn't move when a hint comes and goes */
 .st-status {
   display: flex;
   align-items: center;
@@ -938,7 +938,7 @@
     r: 34px;
   }
 }
-/* Inside a part, the rest steps back and the knobs arrive with the view. */
+/* Inside a piece, the rest steps back and the knobs arrive with the view. */
 .st-layer,
 .st-preview [data-part] {
   transition: opacity 240ms;
@@ -978,7 +978,7 @@
   display: none;
 }
 
-/* Before the first step: what this is, on the paper itself */
+/* Before the first step: what this is, on the canvas itself */
 .st-empty {
   position: absolute;
   inset: 0;
@@ -1037,7 +1037,7 @@
   }
 }
 
-/* ---------- Compare: options side by side where the paper was ---------- */
+/* ---------- Compare: options side by side where the canvas was ---------- */
 .st-compare-layer {
   position: absolute;
   inset: var(--above) 8px 8px;
@@ -1314,7 +1314,7 @@
   }
 }
 
-/* ---------- Phone: the same places, one under the other. The values stand below the paper ---------- */
+/* ---------- Phone: the same places, one under the other. The values stand below the canvas ---------- */
 @media (max-width: 899px) {
   .ts-count {
     display: none;
@@ -1523,7 +1523,7 @@
     align-items: flex-start;
   }
 }
-/* Short: the ideas wait until the tool is put down, so the paper stays worth looking at */
+/* Short: the ideas wait until the tool is put down, so the canvas stays worth looking at */
 @media (max-width: 899px) and (orientation: portrait) and (max-height: 740px) {
   .st-main {
     --slot: 108px;

@@ -12,7 +12,7 @@ export const hasKnob = (program: string) => HAS_KNOB.test(program);
 
 export const STAGES = {
   wait: "Working out your tool",
-  card: "Setting up the card",
+  card: "Setting up the tool",
   draw: "Drawing the shapes",
   knobs: "Placing the knobs",
   options: "Setting out the options",
@@ -42,8 +42,8 @@ export const words = (name: string) =>
     .replace(/_/g, " ")
     .toLowerCase();
 
-/** The newest part in words, such as "Drawing rays" or "Placing the core knob". Undefined when its name says nothing, like c1. */
-export function newestPart(program: string) {
+/** The newest piece in words, such as "Drawing rays" or "Placing the core knob". Undefined when its name says nothing, like c1. */
+export function newestPiece(program: string) {
   for (const line of complete(program).reverse()) {
     const [, name, type] = /^\s*(\w+)\s*=\s*(\w+)\(/.exec(line) ?? [];
     if (!type) continue;

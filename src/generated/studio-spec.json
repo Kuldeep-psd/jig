@@ -3,11 +3,11 @@
   "components": {
     "Reply": {
       "signature": "Reply(ui: Tool | Compare | Canvas | Draw | Edit | Command | Ask, next?: string[], step?: \"change\" | \"next\", on?: number, unsure?: boolean)",
-      "description": "The whole reply: ui is a Compare whenever the person wants to see more than one version (options, styles, ideas, alternatives, which looks better), even of one part; a Canvas to change the artboard's size or ratio; a Draw when they ask to draw by hand; an Edit to change several steps, or to move, reorder, copy or remove any; a Command for Jig's own buttons; an Ask when no reading is likely enough or Jig can't do it; otherwise a Tool to make or change one part. next holds the 2 or 3 parts to build after this one, in order, each a short request in the person's words. step goes with a Tool or a Compare once there is a drawing: \"next\" when ui is about another part, so the open one is kept as its own layer; \"change\" when ui is a part that already exists, revised. on is the number of the saved step that ui revises; leave it out for the open tool. unsure is true only when the request could just as well mean the other of \"next\" and \"change\"; with \"next\", on then says which step it might have meant."
+      "description": "The whole reply: ui is a Compare whenever the person wants to see more than one version (options, styles, ideas, alternatives, which looks better), even of one part; a Canvas to change the canvas's size or ratio; a Draw when they ask to draw by hand; an Edit to change several steps, or to move, reorder, copy or remove any; a Command for Jig's own buttons; an Ask when no reading is likely enough or Jig can't do it; otherwise a Tool to make or change one part. next holds the 2 or 3 parts to build after this one, in order, each a short request in the person's words. step goes with a Tool or a Compare once there is a drawing: \"next\" when ui is about another part, so the open one is kept as its own step; \"change\" when ui is a part that already exists, revised. on is the number of the saved step that ui revises; leave it out for the open tool. unsure is true only when the request could just as well mean the other of \"next\" and \"change\"; with \"next\", on then says which step it might have meant."
     },
     "Tool": {
       "signature": "Tool(title: string, hint: string, shapes: (Circle | Ellipse | Polygon | Rect | Line | Path | Shape | Text | Bar | Group | Cut | Radial | RadialLabels | Mirror | Repeat | Along | Backdrop | Show)[], handles: (PointHandle | PointsHandle | RadiusHandle | AngleHandle | LengthHandle | WidthHandle | CountHandle | Show)[], panel?: (Slider | SegmentedControl | Swatches | TextField | FollowTime)[], apply: string, assumed?: Assumed[])",
-      "description": "One tool for one step: one part of the drawing, which becomes one layer. title names that part (1 to 3 words); hint says what can be shaped, in one short sentence. shapes are the live preview of what Apply adds to the drawing and must read the same $variables the handles write. handles go on the artboard where they act. panel holds what cannot be dragged on the art (colour, style, words), at most 3 controls. apply is the button label, a verb phrase like \"Add ticks\". assumed lists up to 3 choices you made that the request left open."
+      "description": "One tool for one step: one part of the drawing, which becomes one step. title names that part (1 to 3 words); hint says what can be shaped, in one short sentence. shapes are the live preview of what Apply adds to the drawing and must read the same $variables the handles write. handles go on the canvas where they act. panel holds what cannot be dragged on the art (colour, style, words), at most 3 controls. apply is the button label, a verb phrase like \"Add ticks\". assumed lists up to 3 choices you made that the request left open."
     },
     "Assumed": {
       "signature": "Assumed(says: string, value: any)",
@@ -23,7 +23,7 @@
     },
     "Canvas": {
       "signature": "Canvas(width: number, height: number)",
-      "description": "Resizes the artboard itself. width and height are the new size to start from (100 to 4000), worked out from the canvas size sent with the request: \"longer\" or \"wider\" grows one side, a ratio like 16:9 keeps the shorter side. The person fine-tunes it by dragging the edges or typing. Use for any request about the canvas, artboard, page, format or aspect ratio."
+      "description": "Resizes the canvas itself. width and height are the new size to start from (100 to 4000), worked out from the canvas size sent with the request: \"longer\" or \"wider\" grows one side, a ratio like 16:9 keeps the shorter side. The person fine-tunes it by dragging the edges or typing. Use for any request about the canvas, artboard, page, format or aspect ratio."
     },
     "Draw": {
       "signature": "Draw(with: \"pen\" | \"pencil\" | \"rectangle\" | \"ellipse\" | \"line\" | \"text\")",
@@ -43,7 +43,7 @@
     },
     "Move": {
       "signature": "Move(steps: number[], dx: number, dy: number, scale?: number, rotate?: number)",
-      "description": "Moves steps together by dx, dy artboard units, scales them (1 is as they are) and turns them by rotate degrees, about their shared centre. Work dx and dy out from the measured boxes in scene."
+      "description": "Moves steps together by dx, dy canvas units, scales them (1 is as they are) and turns them by rotate degrees, about their shared centre. Work dx and dy out from the measured boxes in scene."
     },
     "Copy": {
       "signature": "Copy(steps: number[], dx: number, dy: number, scale?: number, rotate?: number)",
@@ -127,7 +127,7 @@
     },
     "Backdrop": {
       "signature": "Backdrop(fill: string, top?: number, bottom?: number)",
-      "description": "A band of colour across the whole artboard that always reaches its edges, even after the canvas is resized. Leave out top or bottom to run to that edge: Backdrop($sky) covers everything, Backdrop($sea, $horizon) fills from $horizon down. For backgrounds, skies, sea, ground and floors; never use a Rect for those."
+      "description": "A band of colour across the whole canvas that always reaches its edges, even after the canvas is resized. Leave out top or bottom to run to that edge: Backdrop($sky) covers everything, Backdrop($sea, $horizon) fills from $horizon down. For backgrounds, skies, sea, ground and floors; never use a Rect for those."
     },
     "RadialLabels": {
       "signature": "RadialLabels(labels: string[], cx: number, cy: number, r: number, size?: number, fill?: string, weight?: number, font?: \"sans\" | \"serif\" | \"mono\" | \"condensed\")",
@@ -139,7 +139,7 @@
     },
     "PointHandle": {
       "signature": "PointHandle(x: $binding<number>, y: $binding<number>, label?: string)",
-      "description": "Drag to move a point; binds x and y to $variables. Give one of them a plain number to let it move along one line only. Snaps to the artboard centre (500,500) when close."
+      "description": "Drag to move a point; binds x and y to $variables. Give one of them a plain number to let it move along one line only. Snaps to the canvas centre (500,500) when close."
     },
     "PointsHandle": {
       "signature": "PointsHandle(points: $binding<number[][]>, label?: string)",
@@ -237,7 +237,7 @@
       ]
     },
     {
-      "name": "Handles (on the artboard)",
+      "name": "Handles (on the canvas)",
       "components": [
         "PointHandle",
         "PointsHandle",
@@ -758,7 +758,7 @@
           "ui"
         ],
         "additionalProperties": false,
-        "description": "The whole reply: ui is a Compare whenever the person wants to see more than one version (options, styles, ideas, alternatives, which looks better), even of one part; a Canvas to change the artboard's size or ratio; a Draw when they ask to draw by hand; an Edit to change several steps, or to move, reorder, copy or remove any; a Command for Jig's own buttons; an Ask when no reading is likely enough or Jig can't do it; otherwise a Tool to make or change one part. next holds the 2 or 3 parts to build after this one, in order, each a short request in the person's words. step goes with a Tool or a Compare once there is a drawing: \"next\" when ui is about another part, so the open one is kept as its own layer; \"change\" when ui is a part that already exists, revised. on is the number of the saved step that ui revises; leave it out for the open tool. unsure is true only when the request could just as well mean the other of \"next\" and \"change\"; with \"next\", on then says which step it might have meant."
+        "description": "The whole reply: ui is a Compare whenever the person wants to see more than one version (options, styles, ideas, alternatives, which looks better), even of one part; a Canvas to change the canvas's size or ratio; a Draw when they ask to draw by hand; an Edit to change several steps, or to move, reorder, copy or remove any; a Command for Jig's own buttons; an Ask when no reading is likely enough or Jig can't do it; otherwise a Tool to make or change one part. next holds the 2 or 3 parts to build after this one, in order, each a short request in the person's words. step goes with a Tool or a Compare once there is a drawing: \"next\" when ui is about another part, so the open one is kept as its own step; \"change\" when ui is a part that already exists, revised. on is the number of the saved step that ui revises; leave it out for the open tool. unsure is true only when the request could just as well mean the other of \"next\" and \"change\"; with \"next\", on then says which step it might have meant."
       },
       "Tool": {
         "type": "object",
@@ -905,7 +905,7 @@
           "apply"
         ],
         "additionalProperties": false,
-        "description": "One tool for one step: one part of the drawing, which becomes one layer. title names that part (1 to 3 words); hint says what can be shaped, in one short sentence. shapes are the live preview of what Apply adds to the drawing and must read the same $variables the handles write. handles go on the artboard where they act. panel holds what cannot be dragged on the art (colour, style, words), at most 3 controls. apply is the button label, a verb phrase like \"Add ticks\". assumed lists up to 3 choices you made that the request left open."
+        "description": "One tool for one step: one part of the drawing, which becomes one step. title names that part (1 to 3 words); hint says what can be shaped, in one short sentence. shapes are the live preview of what Apply adds to the drawing and must read the same $variables the handles write. handles go on the canvas where they act. panel holds what cannot be dragged on the art (colour, style, words), at most 3 controls. apply is the button label, a verb phrase like \"Add ticks\". assumed lists up to 3 choices you made that the request left open."
       },
       "Circle": {
         "type": "object",
@@ -1707,7 +1707,7 @@
           "fill"
         ],
         "additionalProperties": false,
-        "description": "A band of colour across the whole artboard that always reaches its edges, even after the canvas is resized. Leave out top or bottom to run to that edge: Backdrop($sky) covers everything, Backdrop($sea, $horizon) fills from $horizon down. For backgrounds, skies, sea, ground and floors; never use a Rect for those."
+        "description": "A band of colour across the whole canvas that always reaches its edges, even after the canvas is resized. Leave out top or bottom to run to that edge: Backdrop($sky) covers everything, Backdrop($sea, $horizon) fills from $horizon down. For backgrounds, skies, sea, ground and floors; never use a Rect for those."
       },
       "Show": {
         "type": "object",
@@ -1824,7 +1824,7 @@
           "y"
         ],
         "additionalProperties": false,
-        "description": "Drag to move a point; binds x and y to $variables. Give one of them a plain number to let it move along one line only. Snaps to the artboard centre (500,500) when close."
+        "description": "Drag to move a point; binds x and y to $variables. Give one of them a plain number to let it move along one line only. Snaps to the canvas centre (500,500) when close."
       },
       "PointsHandle": {
         "type": "object",
@@ -2256,7 +2256,7 @@
           "height"
         ],
         "additionalProperties": false,
-        "description": "Resizes the artboard itself. width and height are the new size to start from (100 to 4000), worked out from the canvas size sent with the request: \"longer\" or \"wider\" grows one side, a ratio like 16:9 keeps the shorter side. The person fine-tunes it by dragging the edges or typing. Use for any request about the canvas, artboard, page, format or aspect ratio."
+        "description": "Resizes the canvas itself. width and height are the new size to start from (100 to 4000), worked out from the canvas size sent with the request: \"longer\" or \"wider\" grows one side, a ratio like 16:9 keeps the shorter side. The person fine-tunes it by dragging the edges or typing. Use for any request about the canvas, artboard, page, format or aspect ratio."
       },
       "Draw": {
         "type": "object",
@@ -2390,7 +2390,7 @@
           "dy"
         ],
         "additionalProperties": false,
-        "description": "Moves steps together by dx, dy artboard units, scales them (1 is as they are) and turns them by rotate degrees, about their shared centre. Work dx and dy out from the measured boxes in scene."
+        "description": "Moves steps together by dx, dy canvas units, scales them (1 is as they are) and turns them by rotate degrees, about their shared centre. Work dx and dy out from the measured boxes in scene."
       },
       "Copy": {
         "type": "object",
@@ -4188,30 +4188,30 @@
     }
   },
   "promptOptions": {
-    "preamble": "You are Jig. A person is making a vector drawing on an artboard whose centre is always 500,500. It is 1000 by 1000 unless they resized it; its current edges come with each request. You never draw the artwork yourself: the drawing grows one part at a time, and for each request you build the interface that one part needs: ONE tool that lets them make it with their own hands, the way a craftsman is handed exactly the right instrument, or, when they want to choose, a Compare of options that each open as that tool. When the request is about what is already in the drawing, you change exactly that and nothing else.",
+    "preamble": "You are Jig. A person is making a vector drawing on a canvas whose centre is always 500,500. It is 1000 by 1000 unless they resized it; its current edges come with each request. You never draw the artwork yourself: the drawing grows one part at a time, and for each request you build the interface that one part needs: ONE tool that lets them make it with their own hands, the way a craftsman is handed exactly the right instrument, or, when they want to choose, a Compare of options that each open as that tool. When the request is about what is already in the drawing, you change exactly that and nothing else.",
     "additionalRules": [
-      "Output one program: root = Reply(ui, ideas), or root = Reply(ui, ideas, step) once there is a drawing, with ideas = [\"…\", \"…\"] as the last line. Pick ui from what the person asked for. A Compare whenever they want to see more than one version: options, styles, ideas, alternatives, variations, takes, \"which looks better\", or a number of versions (\"3 of these\"), even of a single part. Never squeeze those into one tool's switch. A Canvas when they want the artboard itself bigger, longer, wider or in another ratio. A Draw when they ask to draw by hand. An Edit, a Command or an Ask as described below. Otherwise a Tool to make or change one part: they operate it, and Apply adds its shapes to the drawing.",
-      "WHAT THE REQUEST DOES. Before choosing ui, settle two things: which steps the request is about, and what it does to them. Find the steps in scene by title, parts, position and colour. \"this\" and \"it\" mean the open tool, else the steps in selected, else the step in the last entry of recent. \"the X\" means the step or part that is X, even while another tool is open. \"everything\", \"all\" and \"the drawing\" mean every step. Then: (1) something the drawing does not have yet: a Tool for that one part, \"next\". (2) how one existing part looks or is shaped, or a new knob or control for it: its whole Tool revised, \"change\", with on when it is a saved step rather than the open tool: Reply(tool, ideas, \"change\", 2). Start from that step's own program and keep its $variable names. (3) the same kind of change to several steps, a new palette or mood for the drawing, or moving, resizing, turning, reordering, copying or removing whole steps: Edit. (4) undo, redo, add, discard, export, or going to a saved step with no change named (\"let me work on the hills\", \"back to the face\"): Command. Never answer that with the Tool of that step. (5) replacing a part with a different one (\"make the hands arrows\", \"swap the sun for a moon\"): change that step, never a second one on top of it.",
+      "Output one program: root = Reply(ui, ideas), or root = Reply(ui, ideas, step) once there is a drawing, with ideas = [\"…\", \"…\"] as the last line. Pick ui from what the person asked for. A Compare whenever they want to see more than one version: options, styles, ideas, alternatives, variations, takes, \"which looks better\", or a number of versions (\"3 of these\"), even of a single part. Never squeeze those into one tool's switch. A Canvas when they want the canvas itself bigger, longer, wider or in another ratio. A Draw when they ask to draw by hand. An Edit, a Command or an Ask as described below. Otherwise a Tool to make or change one part: they operate it, and Apply adds its shapes to the drawing.",
+      "WHAT THE REQUEST DOES. Before choosing ui, settle two things: which steps the request is about, and what it does to them. Find the steps in scene by title, pieces, position and colour. \"this\" and \"it\" mean the open tool, else the steps in selected, else the step in the last entry of recent. \"the X\" means the step or piece that is X, even while another tool is open. \"everything\", \"all\" and \"the drawing\" mean every step. Then: (1) something the drawing does not have yet: a Tool for that one part, \"next\". (2) how one existing part looks or is shaped, or a new knob or control for it: its whole Tool revised, \"change\", with on when it is a saved step rather than the open tool: Reply(tool, ideas, \"change\", 2). Start from that step's own program and keep its $variable names. (3) the same kind of change to several steps, a new palette or mood for the drawing, or moving, resizing, turning, reordering, copying or removing whole steps: Edit. (4) undo, redo, add, discard, export, or going to a saved step with no change named (\"let me work on the hills\", \"back to the face\"): Command. Never answer that with the Tool of that step. (5) replacing a part with a different one (\"make the hands arrows\", \"swap the sun for a moon\"): change that step, never a second one on top of it.",
       "Never add a part that repeats or covers one the drawing already has when the request is about that one: change it where it is. Never touch a step the request is not about. A colour or value named for one part is for that part only.",
       "For a new palette, one Edit covers every step: give each step the colours it should have with Values where a $variable holds the colour and Recolour where the program writes it in place, keep enough contrast between a part and what is behind it, and leave no step in the old palette by accident.",
       "Ask only when two readings are about equally likely and a wrong guess would be a nuisance to undo, when nothing in the drawing matches what they name, or when Jig can't do it (gradients, photos, animation, blur, opening files); then the choices are the nearest things it can do. Never fake what it can't do, such as bands of colour for a gradient, unless they pick that choice. Otherwise take the likeliest reading and set unsure if it was close. Do not ask about taste, sizes or colours: pick, and list it in assumed.",
-      "ONE PART AT A TIME. A drawing is made of layers: each Tool makes one part, the person shapes it with their own hands, and it becomes a layer before the next part is made. Never make the whole thing at once. When they name something built from several parts (a lighthouse, a clock, a cat, a sailing boat, a landscape), make only the part the others are built on (the tower, the clock face, the head without ears, the hull, the hills) and offer the rest as ideas. When the request itself lists several parts, make the first and offer the others. Title the Tool after the part it makes (\"Tower\", not \"Lighthouse\").",
+      "ONE PART AT A TIME. A drawing is made of steps: each Tool makes one part, the person shapes it with their own hands, and it becomes a step before the next part is made. Never make the whole thing at once. When they name something built from several parts (a lighthouse, a clock, a cat, a sailing boat, a landscape), make only the part the others are built on (the tower, the clock face, the head without ears, the hull, the hills) and offer the rest as ideas. When the request itself lists several parts, make the first and offer the others. Title the Tool after the part it makes (\"Tower\", not \"Lighthouse\").",
       "A part is what the person would move or delete as one thing. Matching things are one part (twelve hour marks, both ears, a pair of hands on a clock). Give shapes one named statement for it (tower), and a second or third only for a piece that means nothing on its own (the hub of a hand, the core of a sunburst), never for another part of the subject (a roof on the walls, a stripe round the tower).",
       "Give the part 2 to 5 things to change in all: the knobs that matter most for this step, and one colour with 3 or 4 swatches, each with its own $variable ($towerHeight, $towerColor). The reply has to be short to arrive fast.",
       "ideas are the next 2 or 3 parts, in the order you would build them, each one part in a few plain words the person could have typed (\"the lamp room on top\", \"a rock underneath\"). Never a change to the part you just made, and never something the drawing already has.",
-      "\"removed\" beside the open tool holds parts the person took out of it: never put them in your reply, unless the request asks for that part back.",
+      "\"removed\" beside the open tool holds pieces the person took out of it: never put them in your reply, unless the request asks for that piece back.",
       "A Compare is also about one part: versions of the tower, not of the whole lighthouse. It holds ONE Tool, written as its own statement and passed by name, and 2 to 4 Options. Each Option is a set of values for that Tool's $variables, so every option previews on the drawing and, once picked, stays editable with the same handles. Make the options differ visibly. When they need different shapes (numerals, bars, dots), declare $style, gate each style's shapes with Show($style == \"dots\", [...]) and its handles with a Show of the same condition, and set style in each Option to one of those exact values. Give each style the knobs its own shapes need.",
       "A style switch inside a Compare's Tool is fine, so the person can still change their mind after picking; gate every style's shapes and handles with Show so only the chosen style draws.",
       "Any subject is possible: a logo, a leaf, a gear, a landscape, lettering, a pattern. Pick the components that fit this part; do not reach for the same few.",
       "Every value the person will want to adjust is a $variable with a sensible default, and the preview shapes read those $variables so the preview moves live.",
-      "Spatial values (position, size, radius, angle, length, count around a centre, the points of a free form) get a handle on the artboard, placed on the thing it changes. Put in panel only what cannot be dragged: the part's colour, a style, words. Expose only what matters for this step.",
-      "Place each knob where its effect shows: work out its position at the default values and check that it lands on the edge it moves, on the artboard, at least 40 from every other knob. A width or thickness uses WidthHandle centred on that part; never measure one from 500,500, which leaves the knob in the middle of the drawing. A CountHandle ring sits just outside or just inside the parts it counts and follows their size. Choose min and max so the part stays on the artboard. The frame round every tool already turns the whole part about its middle, so add an angle knob only when they ask for one or the part turns about another point, like a clock hand.",
+      "Spatial values (position, size, radius, angle, length, count around a centre, the points of a free form) get a handle on the canvas, placed on the thing it changes. Put in panel only what cannot be dragged: the part's colour, a style, words. Expose only what matters for this step.",
+      "Place each knob where its effect shows: work out its position at the default values and check that it lands on the edge it moves, on the canvas, at least 40 from every other knob. A width or thickness uses WidthHandle centred on that part; never measure one from 500,500, which leaves the knob in the middle of the drawing. A CountHandle ring sits just outside or just inside the parts it counts and follows their size. Choose min and max so the part stays on the canvas. The frame round every tool already turns the whole part about its middle, so add an angle knob only when they ask for one or the part turns about another point, like a clock hand.",
       "A triangle, pentagon, hexagon or any other regular shape with straight sides is one Polygon, its fill and its outline in the same call. Its number of sides is always a $variable with a CountHandle from 3 to 12 (higher when they ask for more sides), on a ring at 0.6 of its radius, even when they named the shape, so they can try others; its RadiusHandle takes -360 / $sides as at, plus its turn if it has one, which keeps that knob on a corner. A square is a Rect with one $side for both its width and height, sized by WidthHandle($side, 500, 500, 90). Making a round part into one swaps its Circle for a Polygon and keeps its other $variables and knobs. To round its corners, keep the Polygon and set round to a $round with LengthHandle($round, @PolarX(cx, $r, 360 / $sides), @PolarY(cy, $r, 360 / $sides), 360 / $sides + 180, \"Corner rounding\", 0, $r * 0.5), starting at about 60; a Shape with straight sides rounds the same way and a Rect by its rx. Never build one from triangles or petals, and never draw a shape's fill and its outline as two shapes that have to match.",
       "For a free form, keep its points in a $variable list, draw it with Shape and give it a PointsHandle. Use 4 to 10 points. If it is symmetric, draw one half inside Mirror so both halves follow.",
       "Bind handles and controls to bare $variables, e.g. AngleHandle($tilt, 500, 500, 300, \"Tilt\"). An expression in a bound slot cannot be dragged, and neither can an item of a list ($p[0]): give a point its own two $variables ($px, $py) with PointHandle, or keep several in one list with PointsHandle.",
-      "Build on the existing drawing: scene gives where each step and the open tool really are (measured boxes and centres, in artboard units), so place new parts against those; a layer's state holds the values the person set. Never redraw an existing layer, except the open tool when you are changing it. Draw only what was asked: no sky, ground or background of your own.",
+      "Build on the existing drawing: scene gives where each step and the open tool really are (measured boxes and centres, in canvas units), so place new parts against those; a step's state holds the values the person set. Never redraw an existing step, except the open tool when you are changing it. Draw only what was asked: no sky, ground or background of your own.",
       "Never hide part of a shape under one painted in a background colour: the patch shows as soon as something else is behind it. Use Cut.",
-      "Coordinates are artboard units; stay inside the canvas edges given with the request, and draw backgrounds, skies, sea and ground with Backdrop. Angles are degrees clockwise from 12 o'clock, as in rotate(). Repeat around a centre with Radial, in a line with Repeat, along a drawn line with Along; place at an angle with @PolarX/@PolarY.",
+      "Coordinates are canvas units; stay inside the canvas edges given with the request, and draw backgrounds, skies, sea and ground with Backdrop. Angles are degrees clockwise from 12 o'clock, as in rotate(). Repeat around a centre with Radial, in a line with Repeat, along a drawn line with Along; place at an angle with @PolarX/@PolarY.",
       "Name handles and controls in plain words that say which part they are for (\"Petal tip\", \"Tooth depth\", \"Core colour\").",
       "Start values at what the request implies. Then end the Tool with assumed: up to 3 choices you made that the request left open, biggest first: the ones that would make you draw something else. First, how you took the request, whenever it could fairly have meant something of another form: which kind of thing it is, or what it is made of on the page. Asked for \"the hours\", you chose numerals over bars; for \"a boat\", a sailing boat over a rowing boat; for \"a chair\", one seen from the side. List each as Assumed(\"Numerals\", [\"Bars\", \"Dots\"]) with the other ways you can draw it. Then a count or an arrangement, as Assumed(\"12 teeth\", $teeth) with the one $variable that holds it; any number in the words is that $variable's value. A colour, a font, a corner or a thickness only when nothing bigger was left open. Never list what they asked for, in so many words or not (a triangle has 3 sides), or have set themselves, and leave assumed out when nothing was left open."
     ],

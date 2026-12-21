@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { Box, Place } from "@/lib/studio/geometry";
-import { toBoard } from "@/lib/studio/library";
+import { toLocal } from "@/lib/studio/library";
 
 import { measured } from "./select";
 
@@ -12,32 +12,32 @@ const fly = (svg: SVGSVGElement, on: boolean) =>
 const stillMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
- * What the artboard shows: the whole canvas, or one part of the open tool with its knobs.
- * The view flies between the two, and `data-flying` marks the artboard while it moves.
+ * What is in view: the whole canvas, or one piece of the open tool with its knobs.
+ * The view flies between the two, and `data-flying` marks the canvas while it moves.
  */
 export function useZoom({
   previewG,
   handleG,
   place,
   whole,
-  part,
+  piece,
   toolKey,
 }: {
   previewG: SVGGElement | null;
   handleG: SVGGElement | null;
   place?: Place;
   whole: Box;
-  part: string | null;
+  piece: string | null;
   toolKey?: number;
 }) {
   const [svg, setSvg] = useState<SVGSVGElement | null>(null);
-  /** The view of the open part once it has been measured. `away` lists the knobs too far off to show from there. */
+  /** The view of the open piece once it has been measured. `away` lists the knobs too far off to show from there. */
   const [near, setNear] = useState<{ view: Box; away: number[]; of: string } | null>(null);
   /** Zoomed by hand, with a pinch or a scroll, until the canvas changes size. */
   const [free, setFree] = useState<{ view: Box; of: string } | null>(null);
   const size = `${whole.w} ${whole.h}`,
     zoomed = free?.of === size;
-  const view = zoomed ? free.view : part && near ? near.view : whole;
+  const view = zoomed ? free.view : piece && near ? near.view : whole;
   const viewBox = `${view.x} ${view.y} ${view.w} ${view.h}`;
   // Clip the guides just outside a zoomed view, but not at the canvas edges, where knobs may sit outside.
   const cut = `inset(${[view.y - whole.y, whole.x + whole.w - view.x - view.w, whole.y + whole.h - view.y - view.h, view.x - whole.x].map((d) => (d > 0.5 ? "-24px" : "-100vmax")).join(" ")})`;
@@ -52,10 +52,10 @@ export function useZoom({
   }, [svg]);
   const unit = (0.65 * view.w) / boardWidth; // keeps knobs one size on screen at any zoom
 
-  /** Zooms to the open part and its knobs, at the canvas's aspect ratio. */
+  /** Zooms to the open piece and its knobs, at the canvas's aspect ratio. */
   function fit(onlyIfLost = false) {
-    if (!part) return;
-    const el = previewG?.querySelector<SVGGElement>(`[data-part="${CSS.escape(part)}"]`),
+    if (!piece) return;
+    const el = previewG?.querySelector<SVGGElement>(`[data-part="${CSS.escape(piece)}"]`),
       box = el && measured([{ el, place: place }]);
     if (!svg) return;
     if (!box) {
@@ -67,7 +67,7 @@ export function useZoom({
       own: !!h.dataset.own,
       at: [...h.querySelectorAll(".ts-hit")].map((k) => {
         const b = k.getBoundingClientRect();
-        return toBoard(svg, { clientX: b.x + b.width / 2, clientY: b.y + b.height / 2 });
+        return toLocal(svg, { clientX: b.x + b.width / 2, clientY: b.y + b.height / 2 });
       }),
     }));
     const own = all.filter((h) => h.own),
@@ -101,23 +101,23 @@ export function useZoom({
       away: all
         .filter((h) => !mine.includes(h) && !h.at.some((p) => within(to, p, 0)))
         .map((h) => h.i),
-      of: part,
+      of: piece,
     });
   }
   const fitNow = useRef(fit);
   useLayoutEffect(() => {
     fitNow.current = fit;
   }); // in a layout effect, so a pending frame never measures with the previous view
-  // Wait a frame for the part's knobs to mount before measuring them. data-flying hides them until the view arrives.
+  // Wait a frame for the piece's knobs to mount before measuring them. data-flying hides them until the view arrives.
   useLayoutEffect(() => {
-    if (!part || !svg) return;
+    if (!piece || !svg) return;
     fly(svg, true);
     const f = requestAnimationFrame(() => fitNow.current());
     return () => {
       cancelAnimationFrame(f);
       fly(svg, false);
     };
-  }, [part, toolKey, svg]);
+  }, [piece, toolKey, svg]);
   // If a knob ends up outside the view, fit the view to it again.
   useEffect(() => {
     const up = () => requestAnimationFrame(() => fitNow.current(true));
@@ -128,7 +128,7 @@ export function useZoom({
       window.removeEventListener("change", up);
     };
   }, []);
-  // The view flies rather than jumps, so it is always clear where the part is.
+  // The view flies rather than jumps, so it is always clear where the piece is.
   const flown = useRef({ box: view, near });
   useLayoutEffect(() => {
     if (!svg) return;
@@ -191,7 +191,7 @@ export function useZoom({
       if (!svg || (!pinch && !zoomed)) return;
       e.preventDefault();
       if (svg.parentElement?.hasAttribute("data-flying")) return;
-      const [x, y] = toBoard(svg, e),
+      const [x, y] = toLocal(svg, e),
         line = e.deltaMode ? 16 : 1, // Firefox counts lines
         px = view.w / boardWidth;
       const w = pinch
@@ -213,7 +213,7 @@ export function useZoom({
         w,
         h,
       };
-      setFree(!part && w > whole.w * 0.999 ? null : { view: to, of: size });
+      setFree(!piece && w > whole.w * 0.999 ? null : { view: to, of: size });
     };
   });
   useEffect(() => {
@@ -230,7 +230,7 @@ export function useZoom({
     viewBox,
     cut,
     unit,
-    away: near && near.of === part ? near.away : [],
+    away: near && near.of === piece ? near.away : [],
     leave,
     zoomed,
   };

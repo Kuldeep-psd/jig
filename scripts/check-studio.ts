@@ -29,20 +29,20 @@ import {
 import {
   addToTool,
   assumptions,
-  controlParts,
+  controlPieces,
   drawnTool,
   handOf,
   keepDrawn,
   liveControls,
   named,
-  offeredParts,
-  partsOf,
+  piecesInIdeas,
+  piecesOf,
   pathLines,
   withLedger,
   withoutDeadControls,
-  withoutParts,
+  withoutPieces,
   withSoundAssumptions,
-  type Drawing,
+  type HandShape,
 } from "../src/lib/studio/program";
 import { SAMPLE_TOOLS, sampleFor } from "../src/lib/studio/samples";
 
@@ -161,21 +161,21 @@ for (const [name, from, to] of [
       : ["passed"],
   );
 check(
-  "sees a knob off the artboard through a function",
+  "sees a knob off the canvas through a function",
   problems(
     `root = Reply(t)
 t = Tool("T", "h", [c], [h], [], "Add")
 $o = 1200
 c = Circle(500, 500, $o)
 h = PointHandle(@Max([$o, 900]), $o, "Far")`,
-  ).some((x) => String(x).includes("off the artboard"))
+  ).some((x) => String(x).includes("off the canvas"))
     ? []
     : ["missed"],
 );
 
 // ---------- Drawing by hand ----------
 // What a person draws by hand is a tool like any other, alone or added to an open one.
-const DRAWINGS: Drawing[] = [
+const DRAWINGS: HandShape[] = [
   { kind: "rectangle", box: [200, 200, 300, 200] },
   { kind: "ellipse", box: [200, 200, 300, 200] },
   { kind: "line", from: [200, 200], to: [600, 700] },
@@ -199,7 +199,7 @@ const DRAWINGS: Drawing[] = [
     closed: false,
   },
 ];
-const add = (program: string, d: Drawing) => addToTool(program, d) ?? "could not be extended";
+const add = (program: string, d: HandShape) => addToTool(program, d) ?? "could not be extended";
 const shapesOf = (program: string) =>
   (uiOf(program)?.props.shapes as unknown[] | undefined)?.length;
 for (const d of DRAWINGS) {
@@ -247,11 +247,11 @@ check(
 );
 check(
   "a removed part is not sent",
-  shapesOf(withoutParts(LISTS, ["d"]).program) === 1 &&
-    withoutParts(LISTS, ["d"]).removed?.startsWith("d = ") &&
-    withoutParts(LISTS, []).program === LISTS
+  shapesOf(withoutPieces(LISTS, ["d"]).program) === 1 &&
+    withoutPieces(LISTS, ["d"]).removed?.startsWith("d = ") &&
+    withoutPieces(LISTS, []).program === LISTS
     ? []
-    : [withoutParts(LISTS, ["d"])],
+    : [withoutPieces(LISTS, ["d"])],
 );
 // A request over a hand-drawn step never loses the drawing: what the reply leaves out comes along, under the new art, at its values.
 for (const d of DRAWINGS) {
@@ -275,7 +275,7 @@ check(
     : ["doubled"],
 );
 check("a part a tool made is not carried", keepDrawn(sun, LISTS) === sun ? [] : ["carried"]);
-// Who drew what is code's record: the reply can neither claim a part nor drop one.
+// Who drew what is code's record: the reply can neither claim a piece nor drop one.
 const drawn = drawnTool(DRAWINGS[0]);
 check(
   "a drawing records itself as drawn by hand",
@@ -330,21 +330,21 @@ check(
 // ---------- Which control belongs to which part ----------
 check(
   "the sunburst's controls know their parts",
-  JSON.stringify(controlParts(sun)) ===
+  JSON.stringify(controlPieces(sun)) ===
     '{"handles":[[0],[0],[0,1]],"panel":[[0,1]],"shows":[false]}'
     ? []
-    : [JSON.stringify(controlParts(sun))],
+    : [JSON.stringify(controlPieces(sun))],
 );
 check(
   "a switch that shows a part is known as one",
-  controlParts(
+  controlPieces(
     `root = Reply(t)\nt = Tool("Sun", "", [disc, face], [], [tint, faceOn], "Add")\n$face = "on"\n$c = "#fc0"\ndisc = Circle(500, 500, 200, $c)\nface = Show($face == "on", [Circle(500, 500, 30, $c)])\ntint = Swatches($c, ["#fc0"], "Colour")\nfaceOn = SegmentedControl($face, [{value: "on", label: "Face"}, {value: "off", label: "Plain"}])`,
   )?.shows.join() === "false,true"
     ? []
     : ["not known"],
 );
 {
-  const leaf = controlParts(SAMPLE_TOOLS.find((t) => /leaf/i.test(t.prompt))!.program)!;
+  const leaf = controlPieces(SAMPLE_TOOLS.find((t) => /leaf/i.test(t.prompt))!.program)!;
   for (const part of [0, 1])
     check(
       `leaf part ${part} has a knob and a colour`,
@@ -431,7 +431,7 @@ check(
     assumptions(gear('[Assumed("12 teeth", $n), Assumed("Dark grey", $c)]')).map((a) => [
       a.handles,
       a.panel,
-      a.parts,
+      a.pieces,
       a.value,
     ]),
   ) === '[[[0],[],[0],12],[[],[0],[0],"#444"]]'
@@ -542,9 +542,9 @@ check(
   );
   check(
     "a part taken out takes its assumptions along",
-    !/Assumed\(/.test(withoutParts(gear(both), ["body"]).program)
+    !/Assumed\(/.test(withoutPieces(gear(both), ["body"]).program)
       ? []
-      : [withoutParts(gear(both), ["body"])],
+      : [withoutPieces(gear(both), ["body"])],
   );
   check(
     "drawing into a tool keeps them",
@@ -600,7 +600,7 @@ const rail = cat.replace("PointHandle(380, 500,", "PointHandle($s, 500 - $r * 0.
 check(
   "a knob that runs along a line is live",
   withoutDeadControls(rail).program === rail
-    ? problems(rail).filter((x) => !String(x).includes("off the artboard"))
+    ? problems(rail).filter((x) => !String(x).includes("off the canvas"))
     : [withoutDeadControls(rail).dropped],
 );
 const clock = `root = Reply(t)\nt = Tool("T", "h", [a, b], [], [now], "Add")\n$h = 1\n$m = 2\n$s = 3\na = Bar(500, 500, $h, 200, 20)\nb = Bar(500, 500, $m, 300, 10)\nnow = FollowTime($h, $m, $s, "Now")`;
@@ -753,10 +753,10 @@ check(
 );
 check(
   "the examples make one part each",
-  promptOptions.examples.filter((e) => uiOf(e)?.typeName === "Tool" && partsOf(e).length !== 1),
+  promptOptions.examples.filter((e) => uiOf(e)?.typeName === "Tool" && piecesOf(e).length !== 1),
 );
 const offeredIn = (parts: string, ...ideas: string[]) =>
-  offeredParts(
+  piecesInIdeas(
     `root = Reply(t)\nt = Tool("T", "h", [${parts}], [], [], "Add")\n${parts
       .split(", ")
       .map((p) => `${p} = Circle(1, 1, 1)`)
@@ -894,7 +894,7 @@ check("the examples work", promptOptions.examples.flatMap(problems));
     same(run("Values([2], {r: 300}), Move([2], 10, 0), Delete([4])").did, [
       "Changed Face.",
       "Moved Face.",
-      "Removed Dot.",
+      "Deleted Dot.",
     ]),
   );
 }

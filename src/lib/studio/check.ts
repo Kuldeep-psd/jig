@@ -32,8 +32,8 @@ const callable = Object.fromEntries(
     { fn, params: z.toJSONSchema(params), returns: z.toJSONSchema(returns ?? z.unknown()) },
   ]),
 ) as EvaluationContext["functions"];
-/** Each knob's place on the artboard at the tool's default values: [label, x, y]. PointsHandle is left out (it sits on its points). */
-function knobProblems(program: string, board: Edges) {
+/** Each knob's place on the canvas at the tool's default values: [label, x, y]. PointsHandle is left out (it sits on its points). */
+function knobProblems(program: string, canvas: Edges) {
   const found: string[] = [];
   const lines = statements(program);
   const source = new Map(lines.map((l) => [l.name, l.text]));
@@ -96,8 +96,8 @@ function knobProblems(program: string, board: Edges) {
                   ? polar(n(1), n(2), n(0) / 2, n(3))
                   : polar(n(1), n(2), n(3), ((n(0) - n(4)) / Math.max(1, n(5) - n(4))) * 300);
       if (Number.isNaN(x + y)) continue; // an expression this script can't work out
-      if (x < board.x || x > board.x + board.w || y < board.y || y > board.y + board.h)
-        found.push(`${name} starts off the artboard (${Math.round(x)}, ${Math.round(y)})`);
+      if (x < canvas.x || x > canvas.x + canvas.w || y < canvas.y || y > canvas.y + canvas.h)
+        found.push(`${name} starts off the canvas (${Math.round(x)}, ${Math.round(y)})`);
       // A short length from the centre is right for a pivoting Bar's own length or tail; a rim's thickness never is.
       const v = `\\${a[0]}\\b`,
         ofBar = new RegExp(`Bar\\(500, 500,[^\\n]*${v}`).test(shapes),
@@ -120,14 +120,14 @@ function knobProblems(program: string, board: Edges) {
   }
   return found;
 }
-export const problems = (program: string, parse: Parse, board: Edges = HOME_EDGES) => {
+export const problems = (program: string, parse: Parse, canvas: Edges = HOME_EDGES) => {
   const { root, meta, stateDeclarations = {} } = parse(program);
   const found: unknown[] = [
     ...(meta.errors ?? []),
     ...(meta.unresolved ?? []).map((u) => `unresolved ${u}`),
     ...(meta.orphaned ?? []).filter((o) => o !== LEDGER).map((o) => `orphaned ${o}`),
   ];
-  found.push(...knobProblems(program, board));
+  found.push(...knobProblems(program, canvas));
   // An Option may only set $variables its Tool declares, or picking it changes nothing.
   const ui = root?.props.ui as ElementNode | undefined;
   if (!isUsable(ui))
@@ -182,7 +182,7 @@ export const problems = (program: string, parse: Parse, board: Edges = HOME_EDGE
 export function tidied(
   program: string,
   parse: Parse,
-  board: Edges = HOME_EDGES,
+  canvas: Edges = HOME_EDGES,
   before?: { program: string; state: Record<string, unknown> },
   request = "",
 ) {
@@ -190,5 +190,5 @@ export function tidied(
   const what = dropped.length === 1 ? "a knob" : `${dropped.length} knobs`;
   const fixed = dropped.length ? `Removed ${what} that moved nothing (${dropped.join(", ")}).` : "";
   const sound = withSoundAssumptions(live, before, request);
-  return { program: sound, fixed, found: problems(sound, parse, board).map(String) };
+  return { program: sound, fixed, found: problems(sound, parse, canvas).map(String) };
 }

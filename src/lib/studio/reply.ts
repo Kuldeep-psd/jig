@@ -1,9 +1,9 @@
 // Reading a reply from the model: which interface it holds, what it offers next, and what carries over from the tool it replaces.
 import { createParser, parseMessage } from "@openuidev/react-lang";
 
-import { bounds, type Board } from "./geometry";
-import { library, PARTS_OFF } from "./library";
-import { withoutParts } from "./program";
+import { bounds, type CanvasSize } from "./geometry";
+import { library, PIECES_OFF } from "./library";
+import { withoutPieces } from "./program";
 
 export type State = Record<string, unknown>;
 
@@ -38,7 +38,7 @@ export const isTool = (program: string) => uiOf(program)?.typeName === "Tool";
 export const titleIn = (program: string, fallback: string) =>
   String(uiOf(program)?.props?.title ?? fallback);
 
-/** Which part a reply is about, and whether it was a close call. Its first line says so while the rest is still arriving. */
+/** Which step a reply is about, and whether it was a close call. Its first line says so while the rest is still arriving. */
 export function aimOf(program: string): { step?: "next" | "change"; on?: number; unsure: boolean } {
   const first = program.match(/^\s*root\s*=\s*Reply\([^\n]*?,\s*"(next|change)"([^\n]*)\)[ \t]*$/m);
   if (first) {
@@ -57,7 +57,7 @@ export function aimOf(program: string): { step?: "next" | "change"; on?: number;
   };
 }
 
-/** Up to three parts the reply suggests making next. */
+/** Up to three steps the reply suggests making next. */
 export function ideasOf(program: string) {
   const next = read(program).root?.props?.next;
   return Array.isArray(next)
@@ -76,14 +76,14 @@ export function carryOver(oldProgram: string, newProgram: string, state: State) 
   );
 }
 
-/** A tool as the model is shown it. Parts the person removed are listed apart, so it doesn't bring them back. */
-export function asSent(program: string, { [PARTS_OFF]: off, ...state }: State) {
+/** A tool as the model is shown it. Pieces the person removed are listed apart, so it doesn't bring them back. */
+export function asSent(program: string, { [PIECES_OFF]: off, ...state }: State) {
   const removed = (off as { value?: unknown } | undefined)?.value ?? off; // the renderer stores it as { value }
-  return { ...withoutParts(program, removed), state };
+  return { ...withoutPieces(program, removed), state };
 }
 
-/** The artboard as the model is shown it. */
-export function edgesOf(board: Board) {
-  const { x, y, w, h } = bounds(board);
+/** The canvas as the model is shown it. */
+export function edgesOf(canvas: CanvasSize) {
+  const { x, y, w, h } = bounds(canvas);
   return { left: x, top: y, right: x + w, bottom: y + h, width: w, height: h };
 }

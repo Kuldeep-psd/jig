@@ -19,9 +19,9 @@ import {
   type Place,
   type Pt,
 } from "@/lib/studio/geometry";
-import { toBoard } from "@/lib/studio/library";
+import { toLocal } from "@/lib/studio/library";
 import { DRAW_ICONS, KNOB } from "@/lib/studio/look";
-import type { Drawing, DrawKind } from "@/lib/studio/program";
+import type { HandShape, DrawKind } from "@/lib/studio/program";
 
 export const DRAW_TOOLS: {
   kind: DrawKind;
@@ -82,15 +82,15 @@ type Props = {
   viewBox: string;
   /** The step the shape joins, if it has been moved or turned. */
   place?: Place;
-  /** Artboard units per knob unit. */
+  /** Canvas units per knob unit. */
   unit: number;
   /** How big this canvas is next to the usual one, for shapes placed without dragging. */
   k: number;
-  onDone: (d: Drawing) => void;
+  onDone: (d: HandShape) => void;
   onCancel: () => void;
 };
 
-/** Covers the artboard while a drawing tool is in hand, and turns one gesture into one shape. */
+/** Covers the canvas while a drawing tool is in hand, and turns one gesture into one shape. */
 export function DrawLayer({
   control,
   kind,
@@ -155,7 +155,7 @@ export function DrawLayer({
     layer.current?.focus({ preventScroll: true });
   }, []); // so Enter, Backspace and Escape reach it
 
-  const at = (e: PointerEvent): Pt => [...toBoard(space.current!, e)];
+  const at = (e: PointerEvent): Pt => [...toLocal(space.current!, e)];
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button || down !== null) return;
     e.preventDefault(); // or a tap goes on to the art underneath and takes the focus with it
@@ -223,7 +223,7 @@ export function DrawLayer({
         else if (layer.current && space.current) {
           const r = layer.current.getBoundingClientRect();
           drop([
-            ...toBoard(space.current, { clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 }),
+            ...toLocal(space.current, { clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 }),
           ]);
         }
       } else if (e.key === "Backspace" || e.key === "Delete") {
@@ -402,7 +402,7 @@ export function Frame({
       above[0] < view.x + view.w &&
       above[1] > view.y &&
       above[1] < view.y + view.h;
-  // Past the artboard's edge it could be out of reach: inside the shape then, or under one too short to hold it clear of the centre.
+  // Past the canvas's edge it could be out of reach: inside the shape then, or under one too short to hold it clear of the centre.
   const gap = pad + (44 * unit) / place.scale,
     within = box.h > 4 * gap ? knob(-1) : placePoint(place, place.cx, place.cy + box.h / 2 + gap);
   const top = (inside ?? !seen) ? within : above;
@@ -412,7 +412,7 @@ export function Frame({
     e.currentTarget.setPointerCapture(e.pointerId);
     from.current = {
       id: e.pointerId,
-      p: toBoard(root.current, e),
+      p: toLocal(root.current, e),
       place,
       last: place,
       moved: false,
@@ -422,7 +422,7 @@ export function Frame({
   const move = (e: PointerEvent<SVGElement>, turn: boolean) => {
     const start = from.current;
     if (!start || start.id !== e.pointerId || !root.current) return;
-    const [x, y] = toBoard(root.current, e),
+    const [x, y] = toLocal(root.current, e),
       dx = x - centre[0],
       dy = y - centre[1];
     if (!start.moved) {

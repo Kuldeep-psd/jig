@@ -5,7 +5,7 @@ import { Renderer } from "@openuidev/react-lang";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { bounds, HOME, type Board } from "@/lib/studio/geometry";
+import { bounds, HOME, type CanvasSize } from "@/lib/studio/geometry";
 import { library, StudioContext, type StudioHost } from "@/lib/studio/library";
 import { JIG_DARK } from "@/lib/studio/look";
 import { drawnTool, type DrawKind } from "@/lib/studio/program";
@@ -51,8 +51,8 @@ const current = (program: string, state: State) =>
     );
   });
 
-/** An artboard running one Jig program. The panel is the tool's card: all of it, only its controls, or nothing. */
-function Artboard({
+/** A canvas running one Jig program. The panel is the tool's card: all of it, only its controls, or nothing. */
+function LiveCanvas({
   program,
   streaming = false,
   card = "controls",
@@ -67,8 +67,8 @@ function Artboard({
   const [preview, setPreview] = useState<SVGGElement | null>(null);
   const [handles, setHandles] = useState<SVGGElement | null>(null);
   const [options, setOptions] = useState<HTMLDivElement | null>(null);
-  const [board, setBoard] = useState<Board>(HOME);
-  const [trial, setTrial] = useState<{ size: Board; view: Board } | null>(null);
+  const [canvas, setCanvas] = useState<CanvasSize>(HOME);
+  const [trial, setTrial] = useState<{ size: CanvasSize; view: CanvasSize } | null>(null);
   const [width, setWidth] = useState(300);
   const [svg, setSvg] = useState<SVGSVGElement | null>(null);
   const [round, setRound] = useState(0);
@@ -83,7 +83,7 @@ function Artboard({
     return () => seen.disconnect();
   }, [svg]);
   const sizing = useCallback(
-    (size: Board | null, dragging = false) =>
+    (size: CanvasSize | null, dragging = false) =>
       setTrial(
         (was) =>
           size && {
@@ -94,8 +94,8 @@ function Artboard({
     [],
   );
   const shown = tool?.program ?? program,
-    paper = bounds(trial?.size ?? board),
-    view = bounds(trial?.view ?? board);
+    canvasBox = bounds(trial?.size ?? canvas),
+    view = bounds(trial?.view ?? canvas);
   const comparing = /=\s*Compare\(/.test(shown) && !tool;
   const restart = (note: string) => {
     setTool(null);
@@ -109,19 +109,19 @@ function Artboard({
     previewLayer: preview,
     handleLayer: streaming ? null : handles,
     compareLayer: options,
-    board: trial?.size ?? board,
+    canvas: trial?.size ?? canvas,
     program: shown,
     streaming,
     busy: "Arriving…",
     unit: (0.65 * Math.max(view.w, view.h)) / width,
     editing: false,
     state: {},
-    drawing: () => "",
+    drawingMarkup: () => "",
     sizing,
-    apply: () => setSaid("In the studio, this adds the part to the drawing as a step."),
+    apply: () => setSaid("In the studio, this adds it to the drawing as a step."),
     cancel: () => restart(""),
     resize: (size) => {
-      setBoard(size);
+      setCanvas(size);
       setSaid(`The canvas is now ${size.w} × ${size.h}.`);
     },
     pick: (p, s) => {
@@ -139,7 +139,13 @@ function Artboard({
         role="img"
         aria-label="Live example"
       >
-        <rect x={paper.x} y={paper.y} width={paper.w} height={paper.h} fill="#fff" />
+        <rect
+          x={canvasBox.x}
+          y={canvasBox.y}
+          width={canvasBox.w}
+          height={canvasBox.h}
+          fill="#fff"
+        />
         <g ref={setPreview} />
         <g ref={setHandles} className="st-handles" />
       </svg>
@@ -183,7 +189,7 @@ function DrawDemo() {
   return (
     <div className="in-stage">
       {program ? (
-        <Artboard program={program} />
+        <LiveCanvas program={program} />
       ) : (
         <div className="in-board in-drawing">
           {kind && (
@@ -198,7 +204,7 @@ function DrawDemo() {
               onCancel={() => setKind(null)}
             />
           )}
-          <p>{kind ? `Draw here with the ${kind}` : "Pick a tool, then draw here"}</p>
+          <p>{kind ? `Draw here with the ${kind}` : "Pick a drawing tool, then draw here"}</p>
         </div>
       )}
       <div className="in-kinds">
@@ -253,7 +259,7 @@ function Component({ entry, set }: { entry: Entry; set: "studio" | "openui" }) {
         <p className="in-note">{note}</p>
       ) : set === "studio" ? (
         <Near>
-          <Artboard program={program} card={whole ? "full" : "controls"} onState={setState} />
+          <LiveCanvas program={program} card={whole ? "full" : "controls"} onState={setState} />
         </Near>
       ) : (
         <Near>
@@ -307,7 +313,7 @@ function Component({ entry, set }: { entry: Entry; set: "studio" | "openui" }) {
 // ---------- How it works ----------
 const REPLAY = SAMPLE_TOOLS.find((t) => t.prompt === "A sunburst")!;
 const STAGES: [RegExp, string][] = [
-  [/Tool\("/, "The tool's name and its parts come first, so the bar can open straight away."],
+  [/Tool\("/, "The tool's name and its pieces come first, so the panel can open straight away."],
   [
     /^\$/m,
     "Then the values the person will be able to change, each starting at a sensible number.",
@@ -368,7 +374,7 @@ function Replay() {
           ))}
         </pre>
       </div>
-      <Artboard
+      <LiveCanvas
         key={ended ? "whole" : "arriving"}
         program={ended ? full : text}
         streaming={!ended}
@@ -396,11 +402,11 @@ const FILES = [
     "Sends a request to the model through OpenUI Gateway and streams the reply back",
   ],
   ["src/app/studio/studio.tsx", "The studio: steps, undo, selection and requests"],
-  ["src/app/studio/zoom.ts", "Going into one part of a tool and back out"],
+  ["src/app/studio/zoom.ts", "Going into one piece of a step and back out, and zooming"],
   ["src/app/studio/draw.tsx", "The drawing tools, and the frame that resizes and turns a step"],
-  ["src/app/studio/select.tsx", "Dragging a box to select several parts"],
+  ["src/app/studio/select.tsx", "Dragging a box to select several steps"],
   ["src/app/studio/voice.ts", "Speaking instead of typing"],
-  ["src/lib/studio/program.ts", "Reads and extends programs as text: adding or removing parts"],
+  ["src/lib/studio/program.ts", "Reads and extends programs as text: adding or taking out pieces"],
   ["src/lib/studio/actions.ts", "Carries out changes to steps that are already in the drawing"],
   ["src/lib/studio/geometry.ts", "Curves, placement and canvas sizes"],
   [
@@ -413,15 +419,15 @@ const FILES = [
 // ---------- What it can do ----------
 const ABILITIES: [string, string][] = [
   [
-    "Make a tool for a part",
-    "Ask for anything. You get the first part of it, with the knobs and colours that part needs, and the parts after it are offered under Next.",
+    "Make a step",
+    "Ask for anything. You get the first step of it, with the knobs and colours it needs, and ideas for the steps after it under Next.",
   ],
   [
-    "Change the open part",
+    "Change the open step",
     "Ask again while it is open (“thinner”, “another colour”). Values you set by hand are kept unless the change is about them.",
   ],
   [
-    "Change a part you finished",
+    "Change a step you finished",
     "Name it (“make the face blue”) while anything else is open. Its own step opens again with the change, and the rest stays as it was.",
   ],
   [
@@ -433,8 +439,8 @@ const ABILITIES: [string, string][] = [
     "If a request could go either way, Jig says what it did and offers the other reading, or asks before doing anything.",
   ],
   [
-    "Move on to the next part",
-    "Ask for another part, or click one under Next. The open one is kept as its own step, and the new one gets its own tool.",
+    "Move on to the next step",
+    "Ask for something else, or click an idea under Next. The open step is kept, and the new one gets its own tool.",
   ],
   [
     "Compare versions",
@@ -450,14 +456,11 @@ const ABILITIES: [string, string][] = [
   ],
   [
     "Go into a piece",
-    "When a part has several pieces, such as a hand and its hub, or one you drew into it, they are listed above the drawing. Go into one to see only its knobs, take it out or put it back.",
+    "When a step has several pieces, such as a hand and its hub, or one you drew into it, they are listed with its controls. Go into one to see only its knobs, take it out or put it back.",
   ],
+  ["Type exact values", "Click a knob for its exact value and colour. Values opens them all."],
   [
-    "Type exact values",
-    "Click a knob for its exact value and colour. Values in the bar opens them all.",
-  ],
-  [
-    "Select several parts",
+    "Select several steps",
     "Drag a box on empty canvas, or Shift-click. Then move, resize, turn, duplicate or delete them together.",
   ],
   [
@@ -481,27 +484,28 @@ const LIMITS = [
 const KEYS: [string, string][] = [
   ...DRAW_TOOLS.map((t): [string, string] => [t.key, t.label]),
   ["Enter", "Finish a path, or place a shape in the middle"],
-  ["Esc", "Put the tool down, close it, or clear the selection"],
+  ["Esc", "Put down the drawing tool, close the open step, or clear the selection"],
   ["Delete", "Delete the open step or the selection"],
   ["⌘Z", "Undo"],
   ["⇧⌘Z", "Redo"],
-  ["Shift-click", "Select several parts"],
+  ["Shift-click", "Select several steps"],
 ];
 
 const PLAIN: Record<string, string> = {
   Reply: "Kinds of reply",
   "Changes to the drawing": "Changes to the drawing",
   "Shapes (preview)": "Shapes",
-  "Handles (on the artboard)": "Handles",
-  Panel: "Card controls",
+  "Handles (on the canvas)": "Knobs",
+  Panel: "Panel controls",
 };
 const ABOUT: Record<string, string> = {
   Reply: "What a request can come back as. The model picks one of these and fills it in.",
   "Changes to the drawing":
     "What a request can do to steps that are already there. Code carries these out, so a step that isn't named can't change.",
   "Shapes (preview)": "What the tool draws. They read the tool's values, so they move as you drag.",
-  "Handles (on the artboard)": "The knobs. Each one sits on the art and writes one value.",
-  Panel: "For what can't be dragged on the art, such as colour and line width.",
+  "Handles (on the canvas)":
+    "Each handle puts one or more knobs on the drawing. Dragging a knob writes a value.",
+  Panel: "For what can't be dragged on the drawing, such as colour and line width.",
 };
 
 type Props = { studio: Catalog; openui: Catalog; rules: string[]; prompt: string; model: string };
@@ -546,7 +550,7 @@ export default function Inside({ studio, openui, rules, prompt, model }: Props) 
         <header>
           <h1>Inside Jig</h1>
           <p>
-            You ask for a part, and the model builds the tool to make it. It does that by putting
+            You ask for something, and the model builds the tool to make it. It does that by putting
             together the components on this page. Almost everything here is running, so try dragging
             it.
           </p>
@@ -571,15 +575,15 @@ export default function Inside({ studio, openui, rules, prompt, model }: Props) 
               <b>The program is drawn while it arrives.</b> Play one below to see it happen.
             </li>
             <li>
-              <b>You make the part with the tool.</b> Dragging changes values in the page, without
-              asking the model again.
+              <b>You make it with the tool.</b> Dragging changes values in the page, without asking
+              the model again.
             </li>
             <li>
               <b>Add keeps it as a step:</b> the program plus your values. That is why any step can
               be reopened, or changed by asking.
             </li>
           </ol>
-          <h3>A reply, piece by piece</h3>
+          <h3>A reply, line by line</h3>
           <p>This is the sample reply for “{REPLAY.prompt}”, slowed down.</p>
           <Replay />
           <h3>Where things live</h3>
@@ -627,7 +631,7 @@ export default function Inside({ studio, openui, rules, prompt, model }: Props) 
         <section id="base">
           <h2>The base</h2>
           <p>
-            Every part of the interface is made of these five things. The model never chooses a
+            Everything in the interface is made of these five things. The model never chooses a
             size, a colour or a corner for the interface, so whatever it puts together already
             belongs.
           </p>

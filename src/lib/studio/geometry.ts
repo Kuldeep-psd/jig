@@ -1,7 +1,7 @@
-// Artboard units. The centre is always 500,500 whatever the size, so resizing never moves what is drawn.
-export type Board = { w: number; h: number };
-export const HOME: Board = { w: 1000, h: 1000 };
-export const bounds = ({ w, h }: Board) => ({ x: 500 - w / 2, y: 500 - h / 2, w, h });
+// Canvas units. The centre is always 500,500 whatever the size, so resizing never moves what is drawn.
+export type CanvasSize = { w: number; h: number };
+export const HOME: CanvasSize = { w: 1000, h: 1000 };
+export const bounds = ({ w, h }: CanvasSize) => ({ x: 500 - w / 2, y: 500 - h / 2, w, h });
 export const clampSide = (v: number) =>
   Math.round(Math.min(4000, Math.max(100, Number.isFinite(v) ? v : 1000)));
 
@@ -189,7 +189,7 @@ export function simplify(pts: Pt[], tolerance: number): Pt[] {
   ];
 }
 
-/** A rectangle in artboard units. */
+/** A rectangle in canvas units. */
 export type Box = { x: number; y: number; w: number; h: number };
 
 const rad = (deg: number) => (deg * Math.PI) / 180;

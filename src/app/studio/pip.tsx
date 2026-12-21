@@ -23,7 +23,7 @@ export type PipMode =
   | "done"
   | "stopped"
   | "oops";
-/** Where the agent is on the paper, from 0 to 1 across the artboard. The Field leads while the tool is worked out, Pip after. */
+/** Where the agent is, from 0 to 1 across the canvas. The Field leads while the tool is worked out, Pip after. */
 export type Lead = { x: number; y: number; lead: "field" | "pip" };
 type Face = "open" | "wide" | "happy" | "sleep" | "dizzy" | "blink";
 type Pt = [number, number];
@@ -174,19 +174,19 @@ export function Pip({
       }
       seen.n = n;
       const box = rectOf(last),
-        board = rectOf(".st-board");
-      if (!box || !board) return;
-      // The corner farthest from the middle of the paper, so Pip stands off the drawing, not on it.
+        canvas = rectOf(".st-board");
+      if (!box || !canvas) return;
+      // The corner farthest from the middle of the canvas, so Pip stands off the drawing, not on it.
       const backdrop = last.closest("[data-backdrop]") || last.querySelector("[data-backdrop]");
-      const mx = board.left + board.width / 2,
-        my = board.top + board.height / 2;
-      const x = backdrop ? board.left + 24 : box.left + box.width / 2 >= mx ? box.right : box.left;
-      const y = backdrop ? board.top + 24 : box.top + box.height / 2 >= my ? box.bottom : box.top;
+      const mx = canvas.left + canvas.width / 2,
+        my = canvas.top + canvas.height / 2;
+      const x = backdrop ? canvas.left + 24 : box.left + box.width / 2 >= mx ? box.right : box.left;
+      const y = backdrop ? canvas.top + 24 : box.top + box.height / 2 >= my ? box.bottom : box.top;
       const q = goal.current.queue;
       q.push({
         pt: [
-          Math.min(board.right - 8, Math.max(board.left + 8, x)),
-          Math.min(board.bottom - 8, Math.max(board.top + 8, y)),
+          Math.min(canvas.right - 8, Math.max(canvas.left + 8, x)),
+          Math.min(canvas.bottom - 8, Math.max(canvas.top + 8, y)),
         ],
         box: backdrop ? undefined : box,
       });
@@ -328,14 +328,14 @@ export function Pip({
       const U = innerWidth < 900 ? 1.06 : 1.25,
         rel = (p: Pt): Pt => [p[0] - main.left, p[1] - main.top];
       const bar = rectOf(".st-bar"),
-        board = rectOf(".st-board"),
-        field = rectOf(".st-field") ?? board;
+        canvas = rectOf(".st-board"),
+        field = rectOf(".st-field") ?? canvas;
       let handTo: Pt | null = null,
         bodyTo: Pt | null = null,
         box: DOMRect | undefined;
       const g = goal.current;
       if (AT_BAR.has(m) && bar) {
-        const B: Pt = [bar.left + 30, bar.top - 2]; // low enough to stay off the paper above
+        const B: Pt = [bar.left + 30, bar.top - 2]; // low enough to stay off the canvas above
         const off: Pt =
           m === "asleep"
             ? [18, 4]
@@ -373,7 +373,7 @@ export function Pip({
           rectOf(".ts-option.is-waiting .ts-option-art") ??
           rectOf(".st-compare-layer .ts-option:last-child .ts-option-art");
         if (o) handTo = rel([o.right, o.top]);
-      } else if (m === "canvas" && board) handTo = rel([board.right, board.bottom]);
+      } else if (m === "canvas" && canvas) handTo = rel([canvas.right, canvas.bottom]);
       else if (m === "tour" && g.knob) handTo = rel(g.knob.pt);
       else if (m === "oops") handTo = [s.b[0] - 24 * U, s.b[1] + 6 * U]; // limp, and off the words in the prompt
       if (!MAKING.has(m)) {
@@ -382,9 +382,9 @@ export function Pip({
       }
       if (!handTo) handTo = s.ready ? s.h : bar ? rel([bar.left + 52, bar.top - 32]) : [0, 0];
       if (!bodyTo) {
-        // Off to the side of the work, away from the middle of the paper.
-        const c: Pt = board
-          ? rel([board.left + board.width / 2, board.top + board.height / 2])
+        // Off to the side of the work, away from the middle of the canvas.
+        const c: Pt = canvas
+          ? rel([canvas.left + canvas.width / 2, canvas.top + canvas.height / 2])
           : handTo;
         const dx = handTo[0] - c[0],
           dy = handTo[1] - c[1],
@@ -467,7 +467,7 @@ export function Pip({
         const tx = right && !(bx - 20 * U - tw < 8) ? bx - 20 * U - tw : bx + 20 * U;
         t.style.transform = `translate(${Math.round(Math.max(8, tx))}px, ${Math.round(by - th / 2)}px)`;
       }
-      // The paper's guides and dots follow Pip once it is drawing.
+      // The canvas's guides and dots follow Pip once it is drawing.
       if (AT_BAR.has(m)) at.current = { x: 0.5, y: 1, lead: "field" };
       else if (field && m !== "wait")
         at.current = {

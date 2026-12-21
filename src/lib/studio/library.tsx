@@ -1,7 +1,7 @@
 "use client";
 // Jig's component catalog. The model never draws the artwork: it composes a Tool from these
 // parts, and the person makes the artwork by operating it. Shapes are the live preview of what
-// the tool will add; handles sit on the artboard and write the tool's $variables.
+// the tool will add; handles sit on the canvas and write the tool's $variables.
 import {
   Fragment,
   cloneElement,
@@ -47,13 +47,13 @@ import {
   shapePath,
   sin,
   toPts,
-  type Board,
+  type CanvasSize,
   type Place,
   type Pt,
 } from "./geometry";
 import { Details } from "./details";
 import { Icon, ICONS, KNOB, KNOB_EDGE, KNOB_HI, PipFace } from "./look";
-import { DRAW_KINDS, assumptions, controlParts, isBackground, pathLines } from "./program";
+import { DRAW_KINDS, assumptions, controlPieces, isBackground, pathLines } from "./program";
 import { functions } from "./functions";
 import { Header } from "./header";
 import { NumberField } from "./number-field";
@@ -68,16 +68,16 @@ export type StudioHost = {
   apply: (title: string) => void;
   cancel: () => void;
   editing: boolean;
-  /** Deletes the layer being edited. */
+  /** Deletes the step being edited. */
   remove?: () => void;
   /** A committed layer: draw the shapes only, no handles or card. */
   frozen?: boolean;
   /** The open reply's program text: Compare derives each option's tool program from it. */
   program?: string;
-  /** Where Compare lays out its options (covers the artboard). */
+  /** Where Compare lays out its options (covers the canvas). */
   compareLayer?: HTMLElement | null;
   /** The drawing so far, as SVG markup, for each option's preview. */
-  drawing?: () => string;
+  drawingMarkup?: () => string;
   /** The person's current $variable values: option previews and picks start from these. */
   state?: Record<string, unknown>;
   /** Leaving a comparison returns to the tool it was made from. */
@@ -90,24 +90,24 @@ export type StudioHost = {
   ticking?: { current: boolean };
   /** Call before a change that is not a value, so undo can return to now. */
   note?: () => void;
-  board?: Board;
-  /** Artboard units per knob unit, so knobs stay the same size on screen; turn keeps their labels upright. */
+  canvas?: CanvasSize;
+  /** Canvas units per knob unit, so knobs stay the same size on screen; turn keeps their labels upright. */
   unit?: number;
   turn?: number;
   /** Shows a size being tried out (held still while a knob is down), or null to go back. */
-  sizing?: (size: Board | null, dragging?: boolean) => void;
-  resize?: (size: Board) => void;
-  /** Overview first: which part the person has gone into, if any, and whose details are open. `away` are knobs too far off to show from there. */
+  sizing?: (size: CanvasSize | null, dragging?: boolean) => void;
+  resize?: (size: CanvasSize) => void;
+  /** Overview first: which piece the person has gone into, if any, and whose details are open. `away` are knobs too far off to show from there. */
   zoom?: {
-    part: string | null;
+    piece: string | null;
     away: number[];
-    go: (part: string | null) => void;
+    go: (piece: string | null) => void;
     detail: Detail;
     show: (d: Detail) => void;
   };
   /** Where the whole step sits. */
   place?: Place;
-  arrange?: {
+  position?: {
     on: boolean;
     toggle: () => void;
     place: Place | null;
@@ -132,8 +132,8 @@ const useHost = () => useContext(StudioContext);
 const num = (v: unknown, fallback = 0) =>
   typeof v === "number" && Number.isFinite(v) ? v : fallback;
 const str = (v: unknown) => (typeof v === "string" ? v : undefined);
-/** Screen to the element's own coordinates: artboard units, or the step's own when it has been moved or turned. */
-export const toBoard = (el: SVGGraphicsElement, e: { clientX: number; clientY: number }) => {
+/** Screen to the element's own coordinates: canvas units, or the step's own when it has been moved or turned. */
+export const toLocal = (el: SVGGraphicsElement, e: { clientX: number; clientY: number }) => {
   const m = el.getScreenCTM();
   if (!m) return [0, 0] as const;
   const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
@@ -366,10 +366,10 @@ const Shape = defineComponent({
 const Backdrop = defineComponent({
   name: "Backdrop",
   description:
-    "A band of colour across the whole artboard that always reaches its edges, even after the canvas is resized. Leave out top or bottom to run to that edge: Backdrop($sky) covers everything, Backdrop($sea, $horizon) fills from $horizon down. For backgrounds, skies, sea, ground and floors; never use a Rect for those.",
+    "A band of colour across the whole canvas that always reaches its edges, even after the canvas is resized. Leave out top or bottom to run to that edge: Backdrop($sky) covers everything, Backdrop($sea, $horizon) fills from $horizon down. For backgrounds, skies, sea, ground and floors; never use a Rect for those.",
   props: z.object({ fill: z.string(), top: z.number().optional(), bottom: z.number().optional() }),
   component: function BackdropView({ props }) {
-    const { x, y, w, h } = bounds(useHost()?.board ?? HOME),
+    const { x, y, w, h } = bounds(useHost()?.canvas ?? HOME),
       top = num(props.top, y),
       bottom = num(props.bottom, y + h);
     return (
@@ -599,7 +599,7 @@ const RadialLabels = defineComponent({
   },
 });
 
-// ---------- Handles (direct manipulation on the artboard) ----------
+// ---------- Handles (direct manipulation on the canvas) ----------
 /** The knob nearest a point. Where knobs stand close their touch areas overlap, and the one drawn last would take every press. */
 function nearestHit(layer: Element | null | undefined, x: number, y: number) {
   let best: Element | null = null,
@@ -614,7 +614,7 @@ function nearestHit(layer: Element | null | undefined, x: number, y: number) {
   }
   return best;
 }
-// One drag helper: pointer capture, artboard coordinates, a live readout.
+// One drag helper: pointer capture, canvas coordinates, a live readout.
 function useDrag(onMove: (x: number, y: number) => void, link?: string) {
   const host = useHost();
   const [active, setActive] = useState(false);
@@ -648,7 +648,7 @@ function useDrag(onMove: (x: number, y: number) => void, link?: string) {
         ?.querySelector(".st-panel")
         ?.getBoundingClientRect();
       const clientX = panel?.width ? Math.min(e.clientX, panel.left - 16) : e.clientX;
-      const [x, y] = toBoard(host.handleLayer, { clientX, clientY: e.clientY });
+      const [x, y] = toLocal(host.handleLayer, { clientX, clientY: e.clientY });
       onMove(x, y);
     },
     onPointerUp: (e: RPointerEvent<SVGElement>) => {
@@ -846,7 +846,7 @@ const fmt = (v: number) =>
 const PointHandle = defineComponent({
   name: "PointHandle",
   description:
-    "Drag to move a point; binds x and y to $variables. Give one of them a plain number to let it move along one line only. Snaps to the artboard centre (500,500) when close.",
+    "Drag to move a point; binds x and y to $variables. Give one of them a plain number to let it move along one line only. Snaps to the canvas centre (500,500) when close.",
   props: z.object({
     x: reactive(z.number()),
     y: reactive(z.number()),
@@ -863,12 +863,12 @@ const PointHandle = defineComponent({
       row = useContext(AsRow);
     const host = useHost();
     const { active, bind } = useDrag((px, py) => {
-      const snap = !host?.place && Math.hypot(px - 500, py - 500) < 18 * (host?.unit ?? 1); // the artboard's centre, unless the step has been moved off it
+      const snap = !host?.place && Math.hypot(px - 500, py - 500) < 18 * (host?.unit ?? 1); // the canvas's centre, unless the step has been moved off it
       if (freeX) fx.setValue(Math.round(snap ? 500 : px));
       if (freeY) fy.setValue(Math.round(snap ? 500 : py));
     }, statementId);
     if (row) {
-      const name = props.label ?? "Position";
+      const name = props.label ?? "Point";
       // Two values share one name, over both, so neither has to be cut short.
       if (freeX && freeY)
         return (
@@ -903,7 +903,7 @@ const PointHandle = defineComponent({
         />
       );
     }
-    const { x: left, y: top, w, h } = bounds(host?.board ?? HOME);
+    const { x: left, y: top, w, h } = bounds(host?.canvas ?? HOME);
     return (
       <g>
         {active && (
@@ -1746,21 +1746,21 @@ const panelControl = z.union([
 ]);
 
 // ---------- Tool: the root every generated program fills in ----------
-type PartNode = { typeName?: string; statementId?: string; props?: { when?: unknown } } | null;
-const partId = (n: PartNode, i: number) => n?.statementId ?? `#${i}`;
-const partName = (n: PartNode, i: number) => {
-  const words = (n?.statementId ?? `${n?.typeName ?? "Part"} ${i + 1}`)
+type PieceNode = { typeName?: string; statementId?: string; props?: { when?: unknown } } | null;
+const pieceId = (n: PieceNode, i: number) => n?.statementId ?? `#${i}`;
+const pieceName = (n: PieceNode, i: number) => {
+  const words = (n?.statementId ?? `${n?.typeName ?? "Piece"} ${i + 1}`)
     .replace(/([a-z])([A-Z0-9])/g, "$1 $2")
     .replace(/_/g, " ")
     .toLowerCase();
   return words[0].toUpperCase() + words.slice(1);
 };
-/** Parts the person has taken out, by name. Kept with the tool's values, so saving and undo keep it. */
-export const PARTS_OFF = "parts.off";
+/** Pieces the person has taken out, by name. Kept with the tool's values, so saving and undo keep it. */
+export const PIECES_OFF = "parts.off";
 
-function Arrange() {
+function PositionControls() {
   const host = useHost(),
-    a = host?.arrange;
+    a = host?.position;
   if (!a) return null;
   const p = a.place;
   return (
@@ -1827,12 +1827,12 @@ const Assumed = defineComponent({
   component: () => null,
 });
 
-/** An assumption as the card shows it: the part it leads to, and what opens there. */
+/** An assumption as the card shows it: the piece it leads to, and what opens there. */
 type Guess = ReturnType<typeof assumptions>[number] & { to: string | null; d: Detail; on: boolean };
 const Tool = defineComponent({
   name: "Tool",
   description:
-    'One tool for one step: one part of the drawing, which becomes one layer. title names that part (1 to 3 words); hint says what can be shaped, in one short sentence. shapes are the live preview of what Apply adds to the drawing and must read the same $variables the handles write. handles go on the artboard where they act. panel holds what cannot be dragged on the art (colour, style, words), at most 3 controls. apply is the button label, a verb phrase like "Add ticks". assumed lists up to 3 choices you made that the request left open.',
+    'One tool for one step: one part of the drawing, which becomes one step. title names that part (1 to 3 words); hint says what can be shaped, in one short sentence. shapes are the live preview of what Apply adds to the drawing and must read the same $variables the handles write. handles go on the canvas where they act. panel holds what cannot be dragged on the art (colour, style, words), at most 3 controls. apply is the button label, a verb phrase like "Add ticks". assumed lists up to 3 choices you made that the request left open.',
   props: z.object({
     title: z.string(),
     hint: z.string(),
@@ -1844,12 +1844,12 @@ const Tool = defineComponent({
   }),
   component: function ToolView({ props, renderNode }) {
     const host = useHost();
-    const offField = useStateField<string[] | undefined>(PARTS_OFF, undefined);
+    const offField = useStateField<string[] | undefined>(PIECES_OFF, undefined);
     const z = host?.zoom,
       zooms = !!z,
       arriving = !!host?.streaming && (!!host.progress || !z);
     const changes = useMemo(
-      () => (arriving || host?.frozen ? null : controlParts(host?.program ?? "")),
+      () => (arriving || host?.frozen ? null : controlPieces(host?.program ?? "")),
       [arriving, host?.frozen, host?.program],
     );
     const guesses = useMemo(
@@ -1859,20 +1859,20 @@ const Tool = defineComponent({
     // The reading of the request whose other ways are open.
     const [reading, setReading] = useState<string | null>(null);
     const list = (v: unknown) => (Array.isArray(v) ? v : []);
-    const parts = list(props.shapes) as PartNode[],
+    const pieces = list(props.shapes) as PieceNode[],
       off = list(offField.value) as string[];
-    const gone = parts.flatMap((n, i) => (off.includes(partId(n, i)) ? [i] : []));
-    const shown = parts.flatMap((n, i) =>
+    const gone = pieces.flatMap((n, i) => (off.includes(pieceId(n, i)) ? [i] : []));
+    const shown = pieces.flatMap((n, i) =>
       gone.includes(i) || (n?.typeName === "Show" && n.props?.when === false) ? [] : [i],
     );
-    // The part they are in can go: undo, redo, or a style that leaves it out. Then they are back outside.
-    const at = z?.part,
+    // The piece they are in can go: undo, redo, or a style that leaves it out. Then they are back outside.
+    const at = z?.piece,
       leave = z?.go,
       lost =
         !!at &&
         !host?.streaming &&
         !host?.frozen &&
-        (shown.length < 2 || !shown.some((i) => partId(parts[i], i) === at));
+        (shown.length < 2 || !shown.some((i) => pieceId(pieces[i], i) === at));
     useEffect(() => {
       if (lost) leave?.(null);
     }, [lost, leave]);
@@ -1895,12 +1895,12 @@ const Tool = defineComponent({
     if (!host) return null;
     if (host.frozen)
       return host.previewLayer
-        ? createPortal(renderNode(parts.filter((_, i) => !gone.includes(i))), host.previewLayer)
+        ? createPortal(renderNode(pieces.filter((_, i) => !gone.includes(i))), host.previewLayer)
         : null;
-    // Overview first: the whole shows what changes more than one part, a part what changes it. One part alone is the whole.
+    // Overview first: the whole shows what changes more than one piece, a piece what changes it. One piece alone is the whole.
     // A whole with no knob like that shows them all: there is always something to drag.
     const lone = !z || shown.length < 2,
-      inside = lone ? -1 : (shown.find((i) => partId(parts[i], i) === z.part) ?? -1);
+      inside = lone ? -1 : (shown.find((i) => pieceId(pieces[i], i) === z.piece) ?? -1);
     const here = (
       all: unknown,
       of: number[][] | undefined,
@@ -1912,7 +1912,7 @@ const Tool = defineComponent({
         const did = of?.length === nodes.length ? of[i] : [],
           left = did.filter((p) => !gone.includes(p)),
           seen = left.filter((p) => shown.includes(p));
-        // A switch that has hidden its only part waits outside, or there would be no way to switch it back.
+        // A switch that has hidden its only piece waits outside, or there would be no way to switch it back.
         const on =
           !(did.length && !left.length) &&
           !away.includes(i) &&
@@ -1930,7 +1930,7 @@ const Tool = defineComponent({
           whole: seen.length === shown.length,
         };
       });
-      // What changes every part, like where it all sits, stays outside, unless a part has nothing else.
+      // What changes every piece, like where it all sits, stays outside, unless a piece has nothing else.
       return inside >= 0 && each.some((c) => c.on && !c.whole)
         ? each.map((c) => (c.whole ? { ...c, on: false } : c))
         : each;
@@ -1953,19 +1953,19 @@ const Tool = defineComponent({
         ((!!rows.length ||
           ((detail === "all" || detail === "panel") && !!controls.length) ||
           controls.some((c) => c.i === only)) &&
-          !host.arrange?.on &&
+          !host.position?.on &&
           !!(host.handleLayer || host.streaming));
     const title = String(props.title ?? ""),
       many = !!z && !arriving && (shown.length > 1 || gone.length > 0);
     const hint =
       inside < 0
-        ? [many && shown.length > 1 && "Click a part to go into it.", props.hint]
+        ? [many && shown.length > 1 && "Click a piece to go into it.", props.hint]
             .filter(Boolean)
             .join(" ")
         : handles.length
           ? "Drag a knob to shape it. Click a knob for its exact value and colour."
           : controls.length
-            ? "Set it beside the part."
+            ? "Set it below."
             : "Nothing to adjust here. Ask for a change below.";
     // What the model chose for them, until they choose for themselves: each leads to where it can be changed.
     const now = list(props.assumed) as ({ props?: { value?: unknown } } | null)[];
@@ -1973,15 +1973,15 @@ const Tool = defineComponent({
       now.length !== guesses.length
         ? []
         : guesses.flatMap((g, i): Guess[] => {
-            const seen = g.parts.filter((p) => shown.includes(p));
+            const seen = g.pieces.filter((p) => shown.includes(p));
             if (!seen.length || JSON.stringify(now[i]?.props?.value) !== JSON.stringify(g.value))
               return [];
             if (g.ways) return [{ ...g, to: null, d: undefined, on: reading === g.name }];
-            const to = lone || seen.length > 1 ? null : partId(parts[seen[0]], seen[0]);
+            const to = lone || seen.length > 1 ? null : pieceId(pieces[seen[0]], seen[0]);
             // Where each style brings its own control for a value, the one that is showing.
             const live = (all: unknown, at: number[]) =>
               at.find((n) => {
-                const c = list(all)[n] as PartNode;
+                const c = list(all)[n] as PieceNode;
                 return !(c?.typeName === "Show" && c.props?.when === false);
               }) ??
               at[0] ??
@@ -1989,7 +1989,7 @@ const Tool = defineComponent({
             const knobAt = live(props.handles, g.handles),
               control = live(props.panel, g.panel);
             const link =
-                knobAt < 0 ? undefined : (list(props.handles)[knobAt] as PartNode)?.statementId,
+                knobAt < 0 ? undefined : (list(props.handles)[knobAt] as PieceNode)?.statementId,
               d: Detail = link
                 ? { handle: knobAt, link }
                 : control < 0
@@ -2000,7 +2000,7 @@ const Tool = defineComponent({
                 ...g,
                 to,
                 d,
-                on: (z?.part ?? null) === to && JSON.stringify(detail) === JSON.stringify(d),
+                on: (z?.piece ?? null) === to && JSON.stringify(detail) === JSON.stringify(d),
               },
             ];
           });
@@ -2016,7 +2016,7 @@ const Tool = defineComponent({
               type="button"
               className="ui-btn is-small is-filled"
               aria-pressed={a.on}
-              disabled={host.streaming || (!host.handleLayer && !host.arrange?.on)}
+              disabled={host.streaming || (!host.handleLayer && !host.position?.on)}
               onClick={() => {
                 setReading(a.ways && !a.on ? a.name : null);
                 z?.go(a.on ? null : a.to);
@@ -2056,15 +2056,15 @@ const Tool = defineComponent({
         {host.previewLayer &&
           createPortal(
             arriving
-              ? renderNode(parts)
+              ? renderNode(pieces)
               : shown.map((i) => (
                   <g
-                    key={partId(parts[i], i)}
-                    data-part={partId(parts[i], i)}
-                    data-name={partName(parts[i], i)}
+                    key={pieceId(pieces[i], i)}
+                    data-part={pieceId(pieces[i], i)}
+                    data-name={pieceName(pieces[i], i)}
                     data-faded={(inside >= 0 && i !== inside) || undefined}
                   >
-                    {renderNode(parts[i])}
+                    {renderNode(pieces[i])}
                   </g>
                 )),
             host.previewLayer,
@@ -2094,22 +2094,22 @@ const Tool = defineComponent({
                   type="button"
                   className="ui-btn is-filled"
                   aria-expanded={detail === "all" && open}
-                  disabled={host.streaming || !(handles.length || host.arrange?.on)}
+                  disabled={host.streaming || !(handles.length || host.position?.on)}
                   onClick={() => {
-                    const back = !!host.arrange?.on;
-                    if (back) host.arrange?.toggle();
+                    const back = !!host.position?.on;
+                    if (back) host.position?.toggle();
                     z.show(!back && detail === "all" && open ? undefined : "all");
                   }}
                 >
                   Values
                 </button>
-                {host.arrange && (
+                {host.position && (
                   <button
                     type="button"
                     className="ui-btn is-filled"
-                    aria-expanded={host.arrange.on}
+                    aria-expanded={host.position.on}
                     disabled={host.streaming}
-                    onClick={host.arrange.toggle}
+                    onClick={host.position.toggle}
                   >
                     Position
                   </button>
@@ -2136,16 +2136,16 @@ const Tool = defineComponent({
               </h2>
               {many && (
                 <div className="ui-label st-label ts-count" aria-hidden="true">
-                  <span>Parts</span>
+                  <span>Pieces</span>
                   <span>{shown.length}</span>
                 </div>
               )}
               {many && (
-                <ul ref={where} className="ts-parts ui-fade-x" aria-label="Parts">
-                  {parts.map((n, i) => {
-                    const id = partId(n, i),
+                <ul ref={where} className="ts-parts ui-fade-x" aria-label="Pieces">
+                  {pieces.map((n, i) => {
+                    const id = pieceId(n, i),
                       out = gone.includes(i),
-                      name = partName(n, i);
+                      name = pieceName(n, i);
                     return !out && !shown.includes(i) ? null : (
                       <li
                         key={id}
@@ -2176,11 +2176,11 @@ const Tool = defineComponent({
                             >
                               {name}
                             </button>
-                            {i === inside && gone.length < parts.length - 1 && (
+                            {i === inside && gone.length < pieces.length - 1 && (
                               <button
                                 type="button"
                                 className="ui-btn is-small is-icon ts-out"
-                                aria-label={`Remove ${name}`}
+                                aria-label={`Take out ${name}`}
                                 title="Take it out of the drawing"
                                 disabled={host.streaming}
                                 onClick={(e) => {
@@ -2236,7 +2236,7 @@ const Tool = defineComponent({
           <Details
             className="ts-details"
             role="group"
-            aria-label={inside < 0 ? "Values" : `${partName(parts[inside], inside)} values`}
+            aria-label={inside < 0 ? "Values" : `${pieceName(pieces[inside], inside)} values`}
             hidden={!open}
           >
             {rows.length > 0 && (
@@ -2263,9 +2263,9 @@ const Tool = defineComponent({
             )}
           </Details>
         )}
-        {!!z && !host.streaming && host.arrange?.on && (
+        {!!z && !host.streaming && host.position?.on && (
           <Details className="ts-more" role="group" aria-label="Position">
-            <Arrange />
+            <PositionControls />
           </Details>
         )}
       </>
@@ -2300,21 +2300,23 @@ function OptionPreview({
   values,
   label,
   note,
-  drawing,
+  drawingMarkup,
 }: {
   program: string;
   values: Record<string, unknown>;
   label: string;
   note?: string;
-  drawing: string;
+  drawingMarkup: string;
 }) {
   const host = useHost();
   const [g, setG] = useState<SVGGElement | null>(null);
   if (!host) return null;
-  const { x, y, w, h } = bounds(host.board ?? HOME);
+  const { x, y, w, h } = bounds(host.canvas ?? HOME);
   // A new background goes under everything; a step being changed stays where it is; anything else goes on top.
   const [under, over = ""] =
-    !host.editing && isBackground(program) ? ["", drawing] : drawing.split(`<!--${TOOL_HERE}-->`);
+    !host.editing && isBackground(program)
+      ? ["", drawingMarkup]
+      : drawingMarkup.split(`<!--${TOOL_HERE}-->`);
   const mine = <g ref={setG} tabIndex={-1} transform={placeTransform(host.place)} />;
   return (
     <button
@@ -2360,7 +2362,7 @@ const Compare = defineComponent({
   }),
   component: function CompareView({ props }) {
     const host = useHost();
-    const [drawing] = useState(() => host?.drawing?.() ?? "");
+    const [drawingMarkup] = useState(() => host?.drawingMarkup?.() ?? "");
     const toolId = (props.tool as { statementId?: string } | undefined)?.statementId;
     const source = host?.program;
     // Each option previews the same Tool: the program with Reply pointed at it (mergeStatements drops the rest).
@@ -2382,7 +2384,7 @@ const Compare = defineComponent({
       : 0;
     const waiting = Math.max(0, Math.min(4, named) - options.length);
     const broken = !host.streaming && !program;
-    const size = bounds(host.board ?? HOME),
+    const size = bounds(host.canvas ?? HOME),
       columns = {
         "--n": Math.min(4, Math.max(1, options.length + waiting)),
         "--ratio": size.w / size.h,
@@ -2401,7 +2403,7 @@ const Compare = defineComponent({
                     values={{ ...host.state, ...toState(o.props?.values) }}
                     label={String(o.props?.label ?? `Option ${i + 1}`)}
                     note={o.props?.note ? String(o.props.note) : undefined}
-                    drawing={drawing}
+                    drawingMarkup={drawingMarkup}
                   />
                 ))}
               {Array.from({ length: waiting }, (_, i) => (
@@ -2440,7 +2442,7 @@ const Compare = defineComponent({
   },
 });
 
-// ---------- Canvas and Draw: the two requests that are not about a generated part ----------
+// ---------- Canvas and Draw: the two requests that are not about a generated step ----------
 const SIZES: [string, number, number][] = [
   ["1:1", 1000, 1000],
   ["4:5", 1000, 1250],
@@ -2471,7 +2473,7 @@ function EdgeKnob({
 const Canvas = defineComponent({
   name: "Canvas",
   description:
-    'Resizes the artboard itself. width and height are the new size to start from (100 to 4000), worked out from the canvas size sent with the request: "longer" or "wider" grows one side, a ratio like 16:9 keeps the shorter side. The person fine-tunes it by dragging the edges or typing. Use for any request about the canvas, artboard, page, format or aspect ratio.',
+    'Resizes the canvas itself. width and height are the new size to start from (100 to 4000), worked out from the canvas size sent with the request: "longer" or "wider" grows one side, a ratio like 16:9 keeps the shorter side. The person fine-tunes it by dragging the edges or typing. Use for any request about the canvas, artboard, page, format or aspect ratio.',
   props: z.object({ width: z.number(), height: z.number() }),
   component: function CanvasView({ props }) {
     const host = useHost();
@@ -2601,7 +2603,7 @@ const Recolour = defineComponent({
 const Move = defineComponent({
   name: "Move",
   description:
-    "Moves steps together by dx, dy artboard units, scales them (1 is as they are) and turns them by rotate degrees, about their shared centre. Work dx and dy out from the measured boxes in scene.",
+    "Moves steps together by dx, dy canvas units, scales them (1 is as they are) and turns them by rotate degrees, about their shared centre. Work dx and dy out from the measured boxes in scene.",
   props: z.object({
     steps,
     dx: z.number(),
@@ -2671,7 +2673,7 @@ const Ask = defineComponent({
 const Reply = defineComponent({
   name: "Reply",
   description:
-    'The whole reply: ui is a Compare whenever the person wants to see more than one version (options, styles, ideas, alternatives, which looks better), even of one part; a Canvas to change the artboard\'s size or ratio; a Draw when they ask to draw by hand; an Edit to change several steps, or to move, reorder, copy or remove any; a Command for Jig\'s own buttons; an Ask when no reading is likely enough or Jig can\'t do it; otherwise a Tool to make or change one part. next holds the 2 or 3 parts to build after this one, in order, each a short request in the person\'s words. step goes with a Tool or a Compare once there is a drawing: "next" when ui is about another part, so the open one is kept as its own layer; "change" when ui is a part that already exists, revised. on is the number of the saved step that ui revises; leave it out for the open tool. unsure is true only when the request could just as well mean the other of "next" and "change"; with "next", on then says which step it might have meant.',
+    'The whole reply: ui is a Compare whenever the person wants to see more than one version (options, styles, ideas, alternatives, which looks better), even of one part; a Canvas to change the canvas\'s size or ratio; a Draw when they ask to draw by hand; an Edit to change several steps, or to move, reorder, copy or remove any; a Command for Jig\'s own buttons; an Ask when no reading is likely enough or Jig can\'t do it; otherwise a Tool to make or change one part. next holds the 2 or 3 parts to build after this one, in order, each a short request in the person\'s words. step goes with a Tool or a Compare once there is a drawing: "next" when ui is about another part, so the open one is kept as its own step; "change" when ui is a part that already exists, revised. on is the number of the saved step that ui revises; leave it out for the open tool. unsure is true only when the request could just as well mean the other of "next" and "change"; with "next", on then says which step it might have meant.',
   props: z.object({
     ui: z.union([Tool.ref, Compare.ref, Canvas.ref, Draw.ref, Edit.ref, Command.ref, Ask.ref]),
     next: z.array(z.string()).optional(),
@@ -2768,7 +2770,7 @@ export const library = createLibrary({
       ],
     },
     {
-      name: "Handles (on the artboard)",
+      name: "Handles (on the canvas)",
       components: [
         "PointHandle",
         "PointsHandle",
@@ -2788,30 +2790,30 @@ export const library = createLibrary({
 
 export const promptOptions = {
   preamble:
-    "You are Jig. A person is making a vector drawing on an artboard whose centre is always 500,500. It is 1000 by 1000 unless they resized it; its current edges come with each request. You never draw the artwork yourself: the drawing grows one part at a time, and for each request you build the interface that one part needs: ONE tool that lets them make it with their own hands, the way a craftsman is handed exactly the right instrument, or, when they want to choose, a Compare of options that each open as that tool. When the request is about what is already in the drawing, you change exactly that and nothing else.",
+    "You are Jig. A person is making a vector drawing on a canvas whose centre is always 500,500. It is 1000 by 1000 unless they resized it; its current edges come with each request. You never draw the artwork yourself: the drawing grows one part at a time, and for each request you build the interface that one part needs: ONE tool that lets them make it with their own hands, the way a craftsman is handed exactly the right instrument, or, when they want to choose, a Compare of options that each open as that tool. When the request is about what is already in the drawing, you change exactly that and nothing else.",
   additionalRules: [
-    'Output one program: root = Reply(ui, ideas), or root = Reply(ui, ideas, step) once there is a drawing, with ideas = ["…", "…"] as the last line. Pick ui from what the person asked for. A Compare whenever they want to see more than one version: options, styles, ideas, alternatives, variations, takes, "which looks better", or a number of versions ("3 of these"), even of a single part. Never squeeze those into one tool\'s switch. A Canvas when they want the artboard itself bigger, longer, wider or in another ratio. A Draw when they ask to draw by hand. An Edit, a Command or an Ask as described below. Otherwise a Tool to make or change one part: they operate it, and Apply adds its shapes to the drawing.',
-    'WHAT THE REQUEST DOES. Before choosing ui, settle two things: which steps the request is about, and what it does to them. Find the steps in scene by title, parts, position and colour. "this" and "it" mean the open tool, else the steps in selected, else the step in the last entry of recent. "the X" means the step or part that is X, even while another tool is open. "everything", "all" and "the drawing" mean every step. Then: (1) something the drawing does not have yet: a Tool for that one part, "next". (2) how one existing part looks or is shaped, or a new knob or control for it: its whole Tool revised, "change", with on when it is a saved step rather than the open tool: Reply(tool, ideas, "change", 2). Start from that step\'s own program and keep its $variable names. (3) the same kind of change to several steps, a new palette or mood for the drawing, or moving, resizing, turning, reordering, copying or removing whole steps: Edit. (4) undo, redo, add, discard, export, or going to a saved step with no change named ("let me work on the hills", "back to the face"): Command. Never answer that with the Tool of that step. (5) replacing a part with a different one ("make the hands arrows", "swap the sun for a moon"): change that step, never a second one on top of it.',
+    'Output one program: root = Reply(ui, ideas), or root = Reply(ui, ideas, step) once there is a drawing, with ideas = ["…", "…"] as the last line. Pick ui from what the person asked for. A Compare whenever they want to see more than one version: options, styles, ideas, alternatives, variations, takes, "which looks better", or a number of versions ("3 of these"), even of a single part. Never squeeze those into one tool\'s switch. A Canvas when they want the canvas itself bigger, longer, wider or in another ratio. A Draw when they ask to draw by hand. An Edit, a Command or an Ask as described below. Otherwise a Tool to make or change one part: they operate it, and Apply adds its shapes to the drawing.',
+    'WHAT THE REQUEST DOES. Before choosing ui, settle two things: which steps the request is about, and what it does to them. Find the steps in scene by title, pieces, position and colour. "this" and "it" mean the open tool, else the steps in selected, else the step in the last entry of recent. "the X" means the step or piece that is X, even while another tool is open. "everything", "all" and "the drawing" mean every step. Then: (1) something the drawing does not have yet: a Tool for that one part, "next". (2) how one existing part looks or is shaped, or a new knob or control for it: its whole Tool revised, "change", with on when it is a saved step rather than the open tool: Reply(tool, ideas, "change", 2). Start from that step\'s own program and keep its $variable names. (3) the same kind of change to several steps, a new palette or mood for the drawing, or moving, resizing, turning, reordering, copying or removing whole steps: Edit. (4) undo, redo, add, discard, export, or going to a saved step with no change named ("let me work on the hills", "back to the face"): Command. Never answer that with the Tool of that step. (5) replacing a part with a different one ("make the hands arrows", "swap the sun for a moon"): change that step, never a second one on top of it.',
     "Never add a part that repeats or covers one the drawing already has when the request is about that one: change it where it is. Never touch a step the request is not about. A colour or value named for one part is for that part only.",
     "For a new palette, one Edit covers every step: give each step the colours it should have with Values where a $variable holds the colour and Recolour where the program writes it in place, keep enough contrast between a part and what is behind it, and leave no step in the old palette by accident.",
     "Ask only when two readings are about equally likely and a wrong guess would be a nuisance to undo, when nothing in the drawing matches what they name, or when Jig can't do it (gradients, photos, animation, blur, opening files); then the choices are the nearest things it can do. Never fake what it can't do, such as bands of colour for a gradient, unless they pick that choice. Otherwise take the likeliest reading and set unsure if it was close. Do not ask about taste, sizes or colours: pick, and list it in assumed.",
-    'ONE PART AT A TIME. A drawing is made of layers: each Tool makes one part, the person shapes it with their own hands, and it becomes a layer before the next part is made. Never make the whole thing at once. When they name something built from several parts (a lighthouse, a clock, a cat, a sailing boat, a landscape), make only the part the others are built on (the tower, the clock face, the head without ears, the hull, the hills) and offer the rest as ideas. When the request itself lists several parts, make the first and offer the others. Title the Tool after the part it makes ("Tower", not "Lighthouse").',
+    'ONE PART AT A TIME. A drawing is made of steps: each Tool makes one part, the person shapes it with their own hands, and it becomes a step before the next part is made. Never make the whole thing at once. When they name something built from several parts (a lighthouse, a clock, a cat, a sailing boat, a landscape), make only the part the others are built on (the tower, the clock face, the head without ears, the hull, the hills) and offer the rest as ideas. When the request itself lists several parts, make the first and offer the others. Title the Tool after the part it makes ("Tower", not "Lighthouse").',
     "A part is what the person would move or delete as one thing. Matching things are one part (twelve hour marks, both ears, a pair of hands on a clock). Give shapes one named statement for it (tower), and a second or third only for a piece that means nothing on its own (the hub of a hand, the core of a sunburst), never for another part of the subject (a roof on the walls, a stripe round the tower).",
     "Give the part 2 to 5 things to change in all: the knobs that matter most for this step, and one colour with 3 or 4 swatches, each with its own $variable ($towerHeight, $towerColor). The reply has to be short to arrive fast.",
     'ideas are the next 2 or 3 parts, in the order you would build them, each one part in a few plain words the person could have typed ("the lamp room on top", "a rock underneath"). Never a change to the part you just made, and never something the drawing already has.',
-    '"removed" beside the open tool holds parts the person took out of it: never put them in your reply, unless the request asks for that part back.',
+    '"removed" beside the open tool holds pieces the person took out of it: never put them in your reply, unless the request asks for that piece back.',
     "A Compare is also about one part: versions of the tower, not of the whole lighthouse. It holds ONE Tool, written as its own statement and passed by name, and 2 to 4 Options. Each Option is a set of values for that Tool's $variables, so every option previews on the drawing and, once picked, stays editable with the same handles. Make the options differ visibly. When they need different shapes (numerals, bars, dots), declare $style, gate each style's shapes with Show($style == \"dots\", [...]) and its handles with a Show of the same condition, and set style in each Option to one of those exact values. Give each style the knobs its own shapes need.",
     "A style switch inside a Compare's Tool is fine, so the person can still change their mind after picking; gate every style's shapes and handles with Show so only the chosen style draws.",
     "Any subject is possible: a logo, a leaf, a gear, a landscape, lettering, a pattern. Pick the components that fit this part; do not reach for the same few.",
     "Every value the person will want to adjust is a $variable with a sensible default, and the preview shapes read those $variables so the preview moves live.",
-    "Spatial values (position, size, radius, angle, length, count around a centre, the points of a free form) get a handle on the artboard, placed on the thing it changes. Put in panel only what cannot be dragged: the part's colour, a style, words. Expose only what matters for this step.",
-    "Place each knob where its effect shows: work out its position at the default values and check that it lands on the edge it moves, on the artboard, at least 40 from every other knob. A width or thickness uses WidthHandle centred on that part; never measure one from 500,500, which leaves the knob in the middle of the drawing. A CountHandle ring sits just outside or just inside the parts it counts and follows their size. Choose min and max so the part stays on the artboard. The frame round every tool already turns the whole part about its middle, so add an angle knob only when they ask for one or the part turns about another point, like a clock hand.",
+    "Spatial values (position, size, radius, angle, length, count around a centre, the points of a free form) get a handle on the canvas, placed on the thing it changes. Put in panel only what cannot be dragged: the part's colour, a style, words. Expose only what matters for this step.",
+    "Place each knob where its effect shows: work out its position at the default values and check that it lands on the edge it moves, on the canvas, at least 40 from every other knob. A width or thickness uses WidthHandle centred on that part; never measure one from 500,500, which leaves the knob in the middle of the drawing. A CountHandle ring sits just outside or just inside the parts it counts and follows their size. Choose min and max so the part stays on the canvas. The frame round every tool already turns the whole part about its middle, so add an angle knob only when they ask for one or the part turns about another point, like a clock hand.",
     `A triangle, pentagon, hexagon or any other regular shape with straight sides is one Polygon, its fill and its outline in the same call. Its number of sides is always a $variable with a CountHandle from 3 to 12 (higher when they ask for more sides), on a ring at 0.6 of its radius, even when they named the shape, so they can try others; its RadiusHandle takes -360 / $sides as at, plus its turn if it has one, which keeps that knob on a corner. A square is a Rect with one $side for both its width and height, sized by WidthHandle($side, 500, 500, 90). Making a round part into one swaps its Circle for a Polygon and keeps its other $variables and knobs. To round its corners, keep the Polygon and set round to a $round with LengthHandle($round, @PolarX(cx, $r, 360 / $sides), @PolarY(cy, $r, 360 / $sides), 360 / $sides + 180, "Corner rounding", 0, $r * 0.5), starting at about 60; a Shape with straight sides rounds the same way and a Rect by its rx. Never build one from triangles or petals, and never draw a shape's fill and its outline as two shapes that have to match.`,
     "For a free form, keep its points in a $variable list, draw it with Shape and give it a PointsHandle. Use 4 to 10 points. If it is symmetric, draw one half inside Mirror so both halves follow.",
     'Bind handles and controls to bare $variables, e.g. AngleHandle($tilt, 500, 500, 300, "Tilt"). An expression in a bound slot cannot be dragged, and neither can an item of a list ($p[0]): give a point its own two $variables ($px, $py) with PointHandle, or keep several in one list with PointsHandle.',
-    "Build on the existing drawing: scene gives where each step and the open tool really are (measured boxes and centres, in artboard units), so place new parts against those; a layer's state holds the values the person set. Never redraw an existing layer, except the open tool when you are changing it. Draw only what was asked: no sky, ground or background of your own.",
+    "Build on the existing drawing: scene gives where each step and the open tool really are (measured boxes and centres, in canvas units), so place new parts against those; a step's state holds the values the person set. Never redraw an existing step, except the open tool when you are changing it. Draw only what was asked: no sky, ground or background of your own.",
     "Never hide part of a shape under one painted in a background colour: the patch shows as soon as something else is behind it. Use Cut.",
-    "Coordinates are artboard units; stay inside the canvas edges given with the request, and draw backgrounds, skies, sea and ground with Backdrop. Angles are degrees clockwise from 12 o'clock, as in rotate(). Repeat around a centre with Radial, in a line with Repeat, along a drawn line with Along; place at an angle with @PolarX/@PolarY.",
+    "Coordinates are canvas units; stay inside the canvas edges given with the request, and draw backgrounds, skies, sea and ground with Backdrop. Angles are degrees clockwise from 12 o'clock, as in rotate(). Repeat around a centre with Radial, in a line with Repeat, along a drawn line with Along; place at an angle with @PolarX/@PolarY.",
     'Name handles and controls in plain words that say which part they are for ("Petal tip", "Tooth depth", "Core colour").',
     'Start values at what the request implies. Then end the Tool with assumed: up to 3 choices you made that the request left open, biggest first: the ones that would make you draw something else. First, how you took the request, whenever it could fairly have meant something of another form: which kind of thing it is, or what it is made of on the page. Asked for "the hours", you chose numerals over bars; for "a boat", a sailing boat over a rowing boat; for "a chair", one seen from the side. List each as Assumed("Numerals", ["Bars", "Dots"]) with the other ways you can draw it. Then a count or an arrangement, as Assumed("12 teeth", $teeth) with the one $variable that holds it; any number in the words is that $variable\'s value. A colour, a font, a corner or a thickness only when nothing bigger was left open. Never list what they asked for, in so many words or not (a triangle has 3 sides), or have set themselves, and leave assumed out when nothing was left open.',
   ],

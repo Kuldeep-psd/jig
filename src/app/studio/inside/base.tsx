@@ -65,7 +65,7 @@ export function BaseSheet() {
     <>
       <Specimen
         name="Button"
-        why="One shape. Its fill says what it is: no fill is a place to go, a fill is something to do, and white is the one step that carries on."
+        why="One shape. Its fill says what it is: no fill is a place to go, a fill is something to do, and white is the one that carries on."
       >
         {(
           [
@@ -124,8 +124,8 @@ export function BaseSheet() {
           <BodyColour value={colour} set={setColour} />
         </div>
       </Specimen>
-      <Specimen name="Tools" why="The same set wherever you can draw.">
-        <div className="ui-tools" role="group" aria-label="Tools">
+      <Specimen name="Drawing tools" why="The same set wherever you can draw.">
+        <div className="ui-tools" role="group" aria-label="Drawing tools">
           {DRAW_TOOLS.map((t, i) => (
             <button
               key={t.kind}

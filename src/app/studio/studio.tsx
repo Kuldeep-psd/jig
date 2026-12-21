@@ -12,7 +12,7 @@ import {
   placeTransform,
   placeWithin,
   repivot,
-  type Board,
+  type CanvasSize,
   type Box,
   type Place,
 } from "@/lib/studio/geometry";
@@ -20,7 +20,7 @@ import { Header } from "@/lib/studio/header";
 import {
   library,
   StudioContext,
-  toBoard,
+  toLocal,
   TOOL_HERE,
   type Detail,
   type StudioHost,
@@ -33,17 +33,17 @@ import {
   isUsable,
   keepDrawn,
   named,
-  partsOf,
+  piecesOf,
   titleOf,
   withLedger,
   withoutOffered,
-  type Drawing,
+  type HandShape,
   type DrawKind,
 } from "@/lib/studio/program";
-import { applyEdit } from "@/lib/studio/actions";
+import { applyEdit, type Step } from "@/lib/studio/actions";
 import { SAMPLE_TOOLS, sampleFor } from "@/lib/studio/samples";
 import { Icon, ICONS, JIG_DARK } from "@/lib/studio/look";
-import { hasKnob, hasShape, newestPart, stageOf, STAGES, words } from "@/lib/studio/progress";
+import { hasKnob, hasShape, newestPiece, stageOf, STAGES, words } from "@/lib/studio/progress";
 import {
   aimOf,
   asSent,
@@ -63,17 +63,16 @@ import { tidied } from "@/lib/studio/check";
 import { DRAW_TOOLS, DrawLayer, Frame, useListeners, useOutline, type DrawControl } from "./draw";
 import { Field, type FieldPhase } from "./field";
 import { downloadSvg, plainCopy } from "./export";
-import { LayerSlot, SavedLayer } from "./layers";
+import { StepSlot, SavedStep } from "./saved-step";
 import { Pip, type Lead, type PipMode } from "./pip";
 import { ProgressList } from "./progress-list";
-import { linesOf, measured, SelectionCard, touches, useGroupBox } from "./select";
+import { linesOf, measured, SelectionCard, touches, useSelectionBox } from "./select";
 import { useQuickWrite, useQuickWriteLabel } from "./quickwrite";
 import { Steps } from "./steps";
 import { sameWords, useVoice } from "./voice";
 import { Welcome } from "./welcome";
 import { useZoom } from "./zoom";
 
-type Layer = { id: string; title: string; program: string; state: State; place?: Place };
 type Active = {
   key: number;
   program: string;
@@ -84,10 +83,10 @@ type Active = {
   discarded?: boolean;
 };
 /** The part of the state that undo and redo move through. */
-type Doc = { layers: Layer[]; board: Board };
+type Doc = { steps: Step[]; canvas: CanvasSize };
 /** An undo step inside the open tool. `follow` is whether it was following the current time. */
 type Snap = Pick<Active, "program" | "state" | "place"> & { follow?: boolean };
-/** The other way a request could be read: as a new part, or as a change to the step `id`. */
+/** The other way a request could be read: as a new step, or as a change to the step `id`. */
 type Offer = { say: string; act: string; id?: string };
 /** What the person said a request is, when they chose it themselves. */
 type As = "change" | "next";
@@ -104,7 +103,7 @@ type Dropped = {
   discarded?: boolean;
 };
 
-/** A press on the artboard. On empty canvas it drags out a selection box; on a saved step it moves that step, or the whole selection. */
+/** A press on the canvas. On empty canvas it drags out a selection box; on a saved step it moves that step, or the whole selection. */
 type Press = {
   id: number;
   at: readonly [number, number];
@@ -133,10 +132,10 @@ const ARROWS: Record<string, [number, number]> = {
 export default function Studio() {
   const [history, setHistory] = useState<{ past: Doc[]; doc: Doc; future: Doc[] }>({
     past: [],
-    doc: { layers: [], board: HOME },
+    doc: { steps: [], canvas: HOME },
     future: [],
   });
-  const { layers, board } = history.doc;
+  const { steps, canvas } = history.doc;
   const [toolPast, setToolPast] = useState<Snap[]>([]);
   const [toolFuture, setToolFuture] = useState<Snap[]>([]);
   const lastEdit = useRef(0);
@@ -145,7 +144,7 @@ export default function Studio() {
   /** How the last request ended, for as long as Pip acts it out. */
   const [after, setAfter] = useState<"tour" | "done" | "stopped" | "oops" | null>(null);
   const settle = useCallback(() => setAfter(null), []);
-  /** What to offer next: the parts the reply suggested, and the other way the request could be read. */
+  /** What to offer next: the steps the reply suggested, and the other way the request could be read. */
   const [ideasFor, setIdeas] = useState<{
     key?: number;
     list: string[];
@@ -180,10 +179,10 @@ export default function Studio() {
     setStatusText(text);
     setFailed(error);
   };
-  const [trial, setTrial] = useState<{ size: Board; view: Board } | null>(null); // a canvas size being tried out
-  const [drawing, setDrawing] = useState<{ kind: DrawKind; into: boolean } | null>(null);
+  const [trial, setTrial] = useState<{ size: CanvasSize; view: CanvasSize } | null>(null); // a canvas size being tried out
+  const [handDrawing, setHandDrawing] = useState<{ kind: DrawKind; into: boolean } | null>(null);
   const [drawOpen, setDrawOpen] = useState(false);
-  const [arranging, setArranging] = useState(false);
+  const [positioning, setPositioning] = useState(false);
   const [previewG, setPreviewG] = useState<SVGGElement | null>(null);
   const [handleG, setHandleG] = useState<SVGGElement | null>(null);
   const [slots, setSlots] = useState<Record<string, SVGGElement | null>>({});
@@ -199,17 +198,17 @@ export default function Studio() {
     null,
   ); // the step being dragged
   const press = useRef<"new" | "noted" | null>(null); // the pointer held down, and whether its change has been noted
-  const [picked, setPicked] = useState<string[]>([]); // the steps selected together
+  const [selectedIds, setSelectedIds] = useState<string[]>([]); // the steps selected together
   const [box, setBox] = useState<(Box & { hits: string[] }) | null>(null); // being dragged out to select with
   const [moving, setMoving] = useState<{ ids: string[]; place: Place } | null>(null); // steps on their way somewhere, saved on release
   const [grip, setGrip] = useState(0); // changing it remounts the selection's frame, which ends a drag
   const pressed = useRef<Press | null>(null);
   const dragged = useRef(false); // the click that ends a drag opens nothing
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
-  // Zoom: the whole step, one of its parts, then that part's details. It is a view, so it is never saved, exported or undone.
-  const [part, setPart] = useState<string | null>(null);
+  // Zoom: the whole step, one of its pieces, then that piece's details. It is a view, so it is never saved, exported or undone.
+  const [piece, setPiece] = useState<string | null>(null);
   const [detail, setDetail] = useState<Detail>(undefined);
-  const tap = useRef<{ part: string | null; at: [number, number] } | null>(null);
+  const tap = useRef<{ piece: string | null; at: [number, number] } | null>(null);
   const tagRef = useRef<HTMLSpanElement>(null);
   const go = (to: string | null) => {
     // The focused button is about to unmount, so move focus to the tool's name.
@@ -217,9 +216,9 @@ export default function Studio() {
       cardRef.current
         ?.querySelector<HTMLElement>(".ts-card-title button")
         ?.focus({ preventScroll: true });
-    setPart(to);
+    setPiece(to);
     setDetail(undefined);
-    setArranging(false);
+    setPositioning(false);
     if (!to) leave();
   };
   /** Closes the details and returns focus to the button that opened them. */
@@ -236,14 +235,14 @@ export default function Studio() {
           : cardRef.current?.querySelector<HTMLElement>(".ts-modes [aria-expanded]");
       back?.focus({ preventScroll: true });
     }
-    setArranging(false);
+    setPositioning(false);
     setDetail(undefined);
   };
   const drawControl = useRef<DrawControl>(null);
   const stepsRef = useRef<HTMLOListElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
 
-  // The drawing as plain markup for option previews: no focus stops, roles or labels from the live layers.
+  // The drawing as plain markup for option previews: no focus stops, roles or labels from the live drawing.
   const snapshot = useCallback(() => {
     if (!artRef.current) return "";
     const copy = plainCopy(artRef.current);
@@ -265,7 +264,7 @@ export default function Studio() {
     setToolPast([]);
     setToolFuture([]);
     go(null);
-    setPicked([]);
+    setSelectedIds([]);
   }
   function commit(next: Partial<Doc>) {
     setHistory((h) => ({
@@ -299,10 +298,10 @@ export default function Studio() {
     const key = nextKey++,
       was = active?.key;
     setActive((a) => a && { ...a, key, program, state, place });
-    // It is still the same part, so its suggestions stay.
+    // It is still the same step, so its suggestions stay.
     setIdeas((f) => (f && f.key === was ? { ...f, key } : f));
     setOffer((o) => (o && o.key === was ? { ...o, key } : o));
-    if (part && !partsOf(program).includes(part)) go(null);
+    if (piece && !piecesOf(program).includes(piece)) go(null);
     else if (program !== active?.program) setDetail(undefined); // details refer to knobs by position, which may differ
   }
   /** Groups edits into undo steps: one for a whole drag, one for each burst of typing. */
@@ -335,21 +334,21 @@ export default function Studio() {
     };
   }, []);
   /** The steps, with the open tool saved among them. */
-  function settled(now = openTool()): Layer[] {
+  function settled(now = openTool()): Step[] {
     // While options are open, save the tool they were made from.
     const tool = now && (isTool(now.program) ? now : toolPast.findLast((s) => isTool(s.program)));
-    if (!now || !tool) return layers;
+    if (!now || !tool) return steps;
     const { program, state, place } = tool,
       { editing } = now,
-      was = editing == null ? null : layers[editing];
+      was = editing == null ? null : steps[editing];
     if (
       was &&
       JSON.stringify([was.program, was.state, was.place]) ===
         JSON.stringify([program, state, place])
     )
-      return layers;
-    // A fresh id remounts the layer's renderer, so it picks up the new values.
-    const layer: Layer = {
+      return steps;
+    // A fresh id remounts the step's renderer, so it picks up the new values.
+    const step: Step = {
       id: `l${nextKey++}`,
       title: titleIn(program, "Step"),
       program,
@@ -357,14 +356,14 @@ export default function Studio() {
       place,
     };
     return was
-      ? layers.map((l, i) => (i === editing ? layer : l))
+      ? steps.map((l, i) => (i === editing ? step : l))
       : isBackground(program)
-        ? [layer, ...layers]
-        : [...layers, layer];
+        ? [step, ...steps]
+        : [...steps, step];
   }
   function save() {
     const next = settled();
-    if (next !== layers) commit({ layers: next });
+    if (next !== steps) commit({ steps: next });
     return next;
   }
 
@@ -394,19 +393,19 @@ export default function Studio() {
     return true;
   }
   const putDown = () => {
-    if (!kept()) setDrawing(null);
+    if (!kept()) setHandDrawing(null);
   };
   /** The same for actions on the open tool, which only concern a path being drawn into it. */
   function joining(next: (now: Acts) => void) {
-    if (!drawing?.into) return false;
+    if (!handDrawing?.into) return false;
     if (kept(next)) return true;
-    setDrawing(null);
+    setHandDrawing(null);
     return false;
   }
 
   function undo() {
     if (streaming) return;
-    if (drawing) return drawControl.current?.undo();
+    if (handDrawing) return drawControl.current?.undo();
     remember("undo", "The last change was undone");
     setStatus("");
     const now = openTool();
@@ -455,7 +454,7 @@ export default function Studio() {
     ((!active || (active.editing != null && !toolPast.length)) &&
       !!(lastDropped("undo") || history.future.length));
   function redo() {
-    if (streaming || drawing || !canRedo) return;
+    if (streaming || handDrawing || !canRedo) return;
     const now = openTool();
     setStatus("");
     if (now && toolFuture.length) {
@@ -481,7 +480,7 @@ export default function Studio() {
   // ---------- Canvas size ----------
   const sizing = !!active && /=\s*Canvas\(/.test(active.program);
   const trySize = useCallback(
-    (size: Board | null, dragging = false) =>
+    (size: CanvasSize | null, dragging = false) =>
       setTrial((was) => {
         if (!size) return null;
         // The view holds still while an edge is dragged, so the edge stays under the pointer.
@@ -489,10 +488,10 @@ export default function Studio() {
       }),
     [],
   );
-  function openCanvas(size = board) {
+  function openCanvas(size = canvas) {
     if (kept((now) => now.openCanvas())) return;
     save();
-    setDrawing(null);
+    setHandDrawing(null);
     open(`root = Reply(size)\nsize = Canvas(${size.w}, ${size.h})`, {}, null);
     setStatus("");
   }
@@ -502,10 +501,10 @@ export default function Studio() {
       save();
       setActive(null);
     }
-    setTimeout(() => artRef.current && downloadSvg(artRef.current, board));
+    setTimeout(() => artRef.current && downloadSvg(artRef.current, canvas));
   }
-  function resize(size: Board) {
-    if (size.w !== board.w || size.h !== board.h) commit({ board: size });
+  function resize(size: CanvasSize) {
+    if (size.w !== canvas.w || size.h !== canvas.h) commit({ canvas: size });
     setActive(null);
     setTrial(null);
   }
@@ -513,15 +512,15 @@ export default function Studio() {
   const keepSize = () => {
     if (sizing && trial) resize(trial.size);
   };
-  const paper = bounds(trial?.size ?? board),
-    whole = bounds(trial?.view ?? board),
-    inside = active && !drawing && !arranging ? part : null;
+  const canvasBox = bounds(trial?.size ?? canvas),
+    whole = bounds(trial?.view ?? canvas),
+    inside = active && !handDrawing && !positioning ? piece : null;
   const { svg, setSvg, view, viewBox, cut, unit, away, leave, zoomed } = useZoom({
     previewG,
     handleG,
     place: active?.place,
     whole,
-    part: inside,
+    piece: inside,
     toolKey: active?.key,
   });
 
@@ -529,26 +528,26 @@ export default function Studio() {
   function pickUp(kind: DrawKind) {
     if (streaming || kept((now) => now.pickUp(kind))) return;
     const openIsTool = !!active && isTool(active.program);
-    svg?.scrollIntoView({ block: "nearest" }); // on a phone the card may have pushed the artboard away
+    svg?.scrollIntoView({ block: "nearest" }); // on a phone the card may have pushed the canvas away
     setDrawOpen(true);
     go(null);
-    setPicked([]);
+    setSelectedIds([]);
     setStatus("");
     // A shape joins a tool that has not been added yet. After that, each shape is a step of its own.
-    setDrawing({ kind, into: openIsTool && active.editing == null });
+    setHandDrawing({ kind, into: openIsTool && active.editing == null });
     if (active && !openIsTool) {
       keepSize();
       save();
       setActive(null);
     }
   }
-  const drawInto = drawing?.into ? active?.place : undefined;
-  const drawScale = Math.min(board.w, board.h) / 1000 / (drawInto?.scale ?? 1); // strokes and type sized to the canvas
-  function drawn(d: Drawing) {
-    const into = drawing?.into && openTool(),
+  const drawInto = handDrawing?.into ? active?.place : undefined;
+  const drawScale = Math.min(canvas.w, canvas.h) / 1000 / (drawInto?.scale ?? 1); // strokes and type sized to the canvas
+  function drawn(d: HandShape) {
+    const into = handDrawing?.into && openTool(),
       joined = into && addToTool(into.program, d, drawScale);
     flushSync(() => {
-      setDrawing(null);
+      setHandDrawing(null);
       if (into && joined) {
         note(into);
         reopen({ ...into, program: joined });
@@ -556,7 +555,7 @@ export default function Studio() {
         const saved = save(),
           program = drawnTool(d, drawScale);
         commit({
-          layers: [
+          steps: [
             ...saved,
             { id: `l${nextKey++}`, title: titleOf(d.kind), program, state: {}, place: drawInto },
           ],
@@ -567,7 +566,7 @@ export default function Studio() {
     });
     if (d.kind === "text") {
       flushSync(() => {
-        if (joined) go(partsOf(joined).at(-1) ?? null);
+        if (joined) go(piecesOf(joined).at(-1) ?? null);
         setDetail("all");
       });
       const boxes = cardRef.current?.querySelectorAll<HTMLInputElement>(".ts-text input");
@@ -579,7 +578,7 @@ export default function Studio() {
   const framed =
     !!active &&
     !inside &&
-    !drawing &&
+    !handDrawing &&
     !streaming &&
     isTool(active.program) &&
     !isBackground(active.program);
@@ -591,13 +590,13 @@ export default function Studio() {
     noteEdit();
     setPlace(place);
   };
-  const several = () => (previewG?.querySelectorAll("[data-part]").length ?? 0) > 1; // visible parts only
+  const several = () => (previewG?.querySelectorAll("[data-part]").length ?? 0) > 1; // visible pieces only
   useListeners(previewG, {
     pointerdown: (e: PointerEvent) => {
       tap.current = e.button
         ? null
         : {
-            part: (e.target as Element).closest("[data-part]")?.getAttribute("data-part") ?? null,
+            piece: (e.target as Element).closest("[data-part]")?.getAttribute("data-part") ?? null,
             at: [e.clientX, e.clientY],
           };
       if (
@@ -609,7 +608,7 @@ export default function Studio() {
         (e.target as Element).closest("[data-backdrop]")
       )
         return; // a background is fixed to the canvas edges
-      const [x, y] = toBoard(svg, e),
+      const [x, y] = toLocal(svg, e),
         b = previewG.getBBox();
       grab.current = {
         id: e.pointerId,
@@ -633,8 +632,8 @@ export default function Studio() {
         const s = stage?.getBoundingClientRect();
         if (s) tag.style.translate = `${e.clientX - s.left + 14}px ${e.clientY - s.top + 16}px`;
       }
-      if (!g || g.id !== e.pointerId || !svg || inside) return; // inside a part, only its knobs move
-      const [x, y] = toBoard(svg, e),
+      if (!g || g.id !== e.pointerId || !svg || inside) return; // inside a piece, only its knobs move
+      const [x, y] = toLocal(svg, e),
         dx = x - g.x,
         dy = y - g.y;
       if (!g.moved) {
@@ -647,15 +646,15 @@ export default function Studio() {
     pointerleave: () => {
       if (tagRef.current) tagRef.current.textContent = "";
     },
-    // A click zooms into a part, or opens its details if it is already open or the only one.
+    // A click zooms into a piece, or opens its details if it is already open or the only one.
     // The second click of a double click is ignored: the view has moved, so it would hit something else.
     click: (e: MouseEvent) => {
       const t = tap.current;
       tap.current = null;
       if (
-        !t?.part ||
+        !t?.piece ||
         streaming ||
-        drawing ||
+        handDrawing ||
         comparing ||
         e.shiftKey ||
         e.detail > 1 ||
@@ -663,8 +662,8 @@ export default function Studio() {
       )
         return;
       if (tagRef.current) tagRef.current.textContent = "";
-      if (t.part === inside || !several()) setDetail((d) => (d === "all" ? undefined : "all"));
-      else go(t.part);
+      if (t.piece === inside || !several()) setDetail((d) => (d === "all" ? undefined : "all"));
+      else go(t.piece);
     },
   });
   function reorder(by: 1 | -1) {
@@ -673,39 +672,39 @@ export default function Studio() {
     if (joining((now) => now.reorder(by))) return;
     const ls = [...save()];
     [ls[i], ls[i + by]] = [ls[i + by], ls[i]];
-    commit({ layers: ls });
+    commit({ steps: ls });
     open(ls[i + by].program, ls[i + by].state, i + by, ls[i + by].place);
-    setArranging(arranging);
+    setPositioning(positioning);
   }
   function duplicate() {
-    if (!active) return duplicateGroup();
+    if (!active) return duplicateSelection();
     if (!isTool(active.program) || joining((now) => now.duplicate())) return;
     const ls = save();
-    addCopies([ls[active.editing ?? ls.findIndex((l) => !layers.includes(l))]], ls);
-    setArranging(arranging);
+    addCopies([ls[active.editing ?? ls.findIndex((l) => !steps.includes(l))]], ls);
+    setPositioning(positioning);
   }
   /** Adds copies of steps on top, a little way off, and picks them. */
-  function addCopies(from: Layer[], ls: Layer[], times = 1) {
-    const by = (times * 40 * Math.min(board.w, board.h)) / 1000,
+  function addCopies(from: Step[], ls: Step[], times = 1) {
+    const by = (times * 40 * Math.min(canvas.w, canvas.h)) / 1000,
       across = { ...repivot(undefined, 500, 500), x: by, y: by };
     const copies = from
       .filter((l) => !isBackground(l.program)) // a second background would cover the drawing
       .map((l) => ({ ...l, id: `l${nextKey++}`, place: placeWithin(across, l.place) }));
     if (!copies.length) return;
     const next = [...ls, ...copies];
-    commit({ layers: next });
+    commit({ steps: next });
     select(
       copies.map((l) => l.id),
       next,
     );
   }
-  const copied = useRef<{ from: Layer[]; times: number }>({ from: [], times: 0 });
+  const copied = useRef<{ from: Step[]; times: number }>({ from: [], times: 0 });
   function copy() {
     const tool = openTool();
-    if (tool ? !isTool(tool.program) : !group.length) return;
+    if (tool ? !isTool(tool.program) : !selection.length) return;
     const { program = "", state = {}, place } = tool ?? {};
     copied.current = {
-      from: tool ? [{ id: "", title: titleIn(program, "Step"), program, state, place }] : group,
+      from: tool ? [{ id: "", title: titleIn(program, "Step"), program, state, place }] : selection,
       times: 0,
     };
     setStatus("Copied.");
@@ -725,12 +724,12 @@ export default function Studio() {
       );
   }
   /** Changes the list of steps, and opens the one that was open again. */
-  function rearrange(change: (ls: Layer[], at: (i: number) => number) => Layer[]) {
+  function rearrange(change: (ls: Step[], at: (i: number) => number) => Step[]) {
     keepSize();
     const { ls, was } = putBack(),
-      first = ls.length > layers.length && ls[0].id !== layers[0]?.id ? 1 : 0; // a new background went in under the rest
+      first = ls.length > steps.length && ls[0].id !== steps[0]?.id ? 1 : 0; // a new background went in under the rest
     const next = change(ls, (i) => i + first);
-    commit({ layers: next });
+    commit({ steps: next });
     if (was) select([was], next);
   }
   function moveStep(from: number, to: number) {
@@ -743,7 +742,7 @@ export default function Studio() {
     });
   }
   function rename(i: number, title: string) {
-    if (!title || title === layers[i].title || kept((now) => now.rename(i, title))) return;
+    if (!title || title === steps[i].title || kept((now) => now.rename(i, title))) return;
     rearrange((ls, at) =>
       ls.map((l, n) =>
         n === at(i)
@@ -761,67 +760,69 @@ export default function Studio() {
   }
 
   // ---------- Several steps at once ----------
-  const group = useMemo(() => {
-    const now = active || drawing || streaming ? [] : layers.filter((l) => picked.includes(l.id));
+  const selection = useMemo(() => {
+    const now =
+      active || handDrawing || streaming ? [] : steps.filter((l) => selectedIds.includes(l.id));
     return now.length > 1 ? now : []; // undo may have removed the others
-  }, [active, drawing, streaming, layers, picked]);
+  }, [active, handDrawing, streaming, steps, selectedIds]);
   const movable = useMemo(
     () =>
-      group
+      selection
         .filter((l) => !isBackground(l.program))
         .map((l) => ({ el: slots[l.id] ?? null, place: l.place })),
-    [group, slots],
+    [selection, slots],
   );
-  const some = group.length > 0;
+  const some = selection.length > 0;
   useEffect(() => (some ? () => setMoving(null) : undefined), [some]); // clear a drag that a shortcut interrupted
-  const groupBox = useGroupBox(movable);
+  const selectionBox = useSelectionBox(movable);
   const still =
-    groupBox && repivot(undefined, groupBox.x + groupBox.w / 2, groupBox.y + groupBox.h / 2);
+    selectionBox &&
+    repivot(undefined, selectionBox.x + selectionBox.w / 2, selectionBox.y + selectionBox.h / 2);
   /** Saves and closes the open tool. Returns the steps, and the id it was saved under. */
   function putBack() {
     const ls = save(),
-      was = active?.editing != null ? ls[active.editing] : ls.find((l) => !layers.includes(l));
+      was = active?.editing != null ? ls[active.editing] : ls.find((l) => !steps.includes(l));
     setActive(null);
     return { ls, was: active ? was?.id : undefined };
   }
-  function select(ids: string[], ls = layers) {
+  function select(ids: string[], ls = steps) {
     const one = ids.length === 1 ? ls.findIndex((l) => l.id === ids[0]) : -1;
     follow.current = false; // a saved step doesn't start following the time again
     if (one >= 0) return open(ls[one].program, ls[one].state, one, ls[one].place); // one step on its own opens as a tool
-    setPicked(ids);
+    setSelectedIds(ids);
     setStatus("");
   }
   /** Shift-click: adds a step to the selection, or takes it out. */
   function toggle(i: number) {
     if (kept((now) => now.toggle(i)) || active?.editing === i) return;
     keepSize();
-    setDrawing(null);
-    const { id } = layers[i],
+    setHandDrawing(null);
+    const { id } = steps[i],
       { ls, was } = putBack(),
-      now = was ? [was] : group.map((l) => l.id);
+      now = was ? [was] : selection.map((l) => l.id);
     select(now.includes(id) ? now.filter((x) => x !== id) : [...now, id], ls);
   }
   /** Backgrounds stay at the canvas edges, so they are never moved with the rest. */
-  const moved = (ls: Layer[], ids: string[], place: Place) =>
+  const moved = (ls: Step[], ids: string[], place: Place) =>
     ls.map((l) =>
       ids.includes(l.id) && !isBackground(l.program)
         ? { ...l, place: placeWithin(place, l.place) }
         : l,
     );
-  function moveGroup(place: Place) {
+  function moveSelection(place: Place) {
     setMoving(null);
     commit({
-      layers: moved(
-        layers,
-        group.map((l) => l.id),
+      steps: moved(
+        steps,
+        selection.map((l) => l.id),
         place,
       ),
     });
   }
-  const duplicateGroup = () => addCopies(group, layers);
-  function removeGroup() {
-    commit({ layers: layers.filter((l) => !group.includes(l)) });
-    setStatus(`Deleted ${group.length}. Undo brings them back.`);
+  const duplicateSelection = () => addCopies(selection, steps);
+  function deleteSelection() {
+    commit({ steps: steps.filter((l) => !selection.includes(l)) });
+    setStatus(`Deleted ${selection.length}. Undo brings them back.`);
   }
   function letGo() {
     pressed.current = null;
@@ -831,14 +832,14 @@ export default function Studio() {
     setGrip((n) => n + 1);
   }
   /** Moves focus to a step before the selection's card closes and drops it. */
-  const focusStep = (l: Layer | undefined) => {
+  const focusStep = (l: Step | undefined) => {
     if (l)
       stepsRef.current
         ?.querySelectorAll<HTMLElement>("button.st-step")
-        [layers.indexOf(l)]?.focus({ preventScroll: true });
+        [steps.indexOf(l)]?.focus({ preventScroll: true });
   };
   const carried = ([ax, ay]: readonly [number, number], e: PointerEvent): Place => {
-    const [x, y] = toBoard(svg!, e);
+    const [x, y] = toLocal(svg!, e);
     return {
       ...(still ?? repivot(undefined, 500, 500)),
       x: Math.round(x - ax),
@@ -846,14 +847,14 @@ export default function Studio() {
     };
   };
   const boxed = (p: Press, e: PointerEvent) => {
-    const [x, y] = toBoard(svg!, e),
+    const [x, y] = toLocal(svg!, e),
       [ax, ay] = p.at,
       b = { x: Math.min(x, ax), y: Math.min(y, ay), w: Math.abs(x - ax), h: Math.abs(y - ay) };
     return {
       ...b,
       hits: [
         ...new Set([
-          ...(!e.shiftKey ? [] : active ? [OPEN] : group.map((l) => l.id)),
+          ...(!e.shiftKey ? [] : active ? [OPEN] : selection.map((l) => l.id)),
           ...p.lines.flatMap(([id, lines]) => (touches(lines, b) ? [id] : [])),
         ]),
       ],
@@ -863,9 +864,9 @@ export default function Studio() {
     pointerdown: (e: PointerEvent) => {
       const el = e.target as Element,
         id = el.closest("[data-layer]")?.getAttribute("data-layer"),
-        now = group.map((l) => l.id);
-      // A background is canvas to draw a box on, not a part to drag.
-      const part = layers.find(
+        now = selection.map((l) => l.id);
+      // A background is canvas to draw a box on, not a step to drag.
+      const stepId = steps.find(
         (l) =>
           l.id === id &&
           !el.closest("[data-backdrop]") &&
@@ -878,19 +879,19 @@ export default function Studio() {
         e.button ||
         !svg ||
         streaming ||
-        drawing ||
+        handDrawing ||
         sizing ||
         comparing ||
         el.closest(".st-panel, .st-over, .st-whole") ||
-        (!part && el.closest(".st-preview") && !el.closest("[data-backdrop]"))
+        (!stepId && el.closest(".st-preview") && !el.closest("[data-backdrop]"))
       )
         return;
-      if (e.pointerType === "touch" && !el.closest(".st-board")) return; // a finger beside the artboard scrolls
+      if (e.pointerType === "touch" && !el.closest(".st-board")) return; // a finger beside the canvas scrolls
       pressed.current = {
         id: e.pointerId,
-        at: toBoard(svg, e),
+        at: toLocal(svg, e),
         from: [e.clientX, e.clientY],
-        ids: part ? (now.includes(part) ? now : [part]) : null,
+        ids: stepId ? (now.includes(stepId) ? now : [stepId]) : null,
         moved: false,
         lines: [],
       };
@@ -913,7 +914,7 @@ export default function Studio() {
         if (!p.ids)
           p.lines = [
             ...openTool,
-            ...layers.flatMap((l, i) => {
+            ...steps.flatMap((l, i) => {
               const g = slots[l.id];
               return g && active?.editing !== i && !isBackground(l.program)
                 ? [[l.id, g] as const]
@@ -932,23 +933,23 @@ export default function Studio() {
         if (p.ids || e.shiftKey) return;
         // A click on empty canvas closes the details first, then zooms out, then puts the tool down.
         if (!(e.target as Element).closest(".st-preview")) {
-          if (detail || arranging) shut();
+          if (detail || positioning) shut();
           else if (inside) go(null);
           else if (active) apply();
         }
-        return setPicked([]);
+        return setSelectedIds([]);
       }
       if (p.ids) {
         // Use the release position: the last move may not have rendered.
         const place = carried(p.at, e),
           { ls } = putBack(),
           next = moved(ls, p.ids, place);
-        commit({ layers: next });
+        commit({ steps: next });
         return p.ids.length > 1 ? undefined : select(p.ids, next);
       }
       const { hits } = boxed(p, e);
       if (hits.length === 1 && hits[0] === OPEN) return;
-      if (!hits.length) return setPicked([]);
+      if (!hits.length) return setSelectedIds([]);
       const { ls, was } = putBack();
       select(
         hits.flatMap((id) => (id !== OPEN ? [id] : was ? [was] : [])),
@@ -1031,7 +1032,7 @@ export default function Studio() {
   const comparing = !!active && uiOf(active.program)?.typeName === "Compare";
   /** Index in toolPast of the tool the open options were made from. */
   const origin = comparing ? toolPast.findLastIndex((s) => isTool(s.program)) : -1;
-  /** What to return to if a new part fails to arrive. */
+  /** What to return to if a new step fails to arrive. */
   const movedFrom = useRef<Base | null>(null);
   const stepBack = () => {
     const b = movedFrom.current;
@@ -1072,7 +1073,7 @@ export default function Studio() {
   const making = job && (job.refine ? "rework" : stageOf(active?.program ?? ""));
   /** What is being made right now, in words: one string for Pip's tag, the card and screen readers. */
   const busy = making
-    ? ((making === "draw" || making === "knobs") && newestPart(active?.program ?? "")) ||
+    ? ((making === "draw" || making === "knobs") && newestPiece(active?.program ?? "")) ||
       STAGES[making]
     : "";
   const pipMode: PipMode =
@@ -1097,8 +1098,8 @@ export default function Studio() {
           : after === "done" &&
               active &&
               isTool(active.program) &&
-              partsOf(active.program).length > 1
-            ? "Click a part"
+              piecesOf(active.program).length > 1
+            ? "Click a piece"
             : /Handle\(/.test(active?.program ?? "")
               ? "Drag the knobs"
               : "Ready"
@@ -1111,27 +1112,27 @@ export default function Studio() {
 
   const host: StudioHost = {
     previewLayer: previewG,
-    handleLayer: streaming || drawing ? null : handleG, // knobs appear once they can be dragged
-    board: trial?.size ?? board,
+    handleLayer: streaming || handDrawing ? null : handleG, // knobs appear once they can be dragged
+    canvas: trial?.size ?? canvas,
     unit: unit / (active?.place?.scale ?? 1),
     turn: -(active?.place?.rotate ?? 0),
     place: active?.place,
-    zoom: { part: inside, away, go, detail, show },
+    zoom: { piece: inside, away, go, detail, show },
     sizing: trySize,
     resize,
-    arrange: {
-      on: arranging,
+    position: {
+      on: positioning,
       toggle: () => {
-        if (!arranging) putDown();
+        if (!positioning) putDown();
         go(null);
-        setArranging(!arranging);
-        if (!arranging) svg?.scrollIntoView({ block: "nearest" });
+        setPositioning(!positioning);
+        if (!positioning) svg?.scrollIntoView({ block: "nearest" });
       },
       place: placed,
       set: typedPlace,
       order: reorder,
       duplicate,
-      canRaise: active?.editing != null && active.editing < layers.length - 1,
+      canRaise: active?.editing != null && active.editing < steps.length - 1,
       canLower: !!active?.editing,
     },
     busy: busy && `${busy}…`,
@@ -1147,7 +1148,7 @@ export default function Studio() {
     compareLayer: compareEl,
     streaming,
     state: active ? { ...active.state, ...liveState.current } : undefined,
-    drawing: snapshot,
+    drawingMarkup: snapshot,
     // Opens the option's tool with its values, which Compare has merged over the person's own.
     pick: (program, state) => {
       if (streaming) return;
@@ -1155,7 +1156,7 @@ export default function Studio() {
       // Compare cuts the option's program without its drawnByHand record, so add that back.
       const kept = withLedger(
         program,
-        handOf(active?.program ?? "").filter((sh) => partsOf(program).includes(sh)),
+        handOf(active?.program ?? "").filter((sh) => piecesOf(program).includes(sh)),
       );
       reopen({ program: kept, state, place: active?.place });
       setStatus("");
@@ -1172,7 +1173,7 @@ export default function Studio() {
   function remove() {
     if (active?.editing == null || joining((now) => now.remove())) return;
     const ls = save(); // so undo restores the step with its latest edits
-    commit({ layers: ls.filter((_, i) => i !== active.editing) });
+    commit({ steps: ls.filter((_, i) => i !== active.editing) });
     setActive(null);
     setStatus("Deleted. Undo brings it back.");
   }
@@ -1185,7 +1186,7 @@ export default function Studio() {
           "input:not([type=checkbox], [type=range], [type=color]), textarea, select, [contenteditable]",
         );
       if (e.key === "Escape") {
-        // One step back out at a time: voice, the box being typed in, a drag, the values, the part, the tool.
+        // One step back out at a time: voice, the box being typed in, a drag, the values, the piece, the tool.
         if (listening && !streaming) {
           cancelVoice();
           setPrompt("");
@@ -1193,10 +1194,10 @@ export default function Studio() {
           if (el?.closest(".ts-details, .ts-more")) shut();
           else el?.blur();
         } else if (pressed.current?.moved || moving) letGo();
-        else if ((detail || arranging) && active && !streaming) shut();
+        else if ((detail || positioning) && active && !streaming) shut();
         else if (inside && !streaming) go(null);
         else if (active || streaming) close();
-        else if (group.length) setPicked([]);
+        else if (selection.length) setSelectedIds([]);
         else leave();
         return;
       }
@@ -1208,7 +1209,7 @@ export default function Studio() {
         else undo();
         return;
       }
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && !drawing) {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && !handDrawing) {
         if (key === "c" && String(getSelection())) return; // words, not shapes
         const act = { a: selectAll, c: copy, d: duplicate, v: paste }[key];
         if (act) {
@@ -1219,24 +1220,24 @@ export default function Studio() {
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const [ax, ay] = ARROWS[e.key] ?? [0, 0];
-      if ((ax || ay) && !drawing && !inside && !el?.closest("input, summary, [role=slider]")) {
+      if ((ax || ay) && !handDrawing && !inside && !el?.closest("input, summary, [role=slider]")) {
         const by = e.shiftKey ? 10 : 1;
         const to = (p: Place) => ({ ...p, x: p.x + ax * by, y: p.y + ay * by });
         if (active ? !placed : !still) return;
         e.preventDefault();
         if (active) typedPlace(to(placed!));
-        else moveGroup(to(still!));
+        else moveSelection(to(still!));
         return;
       }
-      if ((e.key === "Delete" || e.key === "Backspace") && active && !drawing && !sizing) {
+      if ((e.key === "Delete" || e.key === "Backspace") && active && !handDrawing && !sizing) {
         e.preventDefault();
         const out = inside && cardRef.current?.querySelector<HTMLElement>(".ts-out");
-        if (out) return out.click(); // inside a part, it is that part
+        if (out) return out.click(); // inside a piece, it is that piece
         return active.editing != null ? remove() : close();
       }
-      if ((e.key === "Delete" || e.key === "Backspace") && group.length) {
+      if ((e.key === "Delete" || e.key === "Backspace") && selection.length) {
         e.preventDefault();
-        return removeGroup();
+        return deleteSelection();
       }
       const tool = DRAW_TOOLS.find((t) => t.key === e.key.toUpperCase());
       if (tool && !e.repeat) {
@@ -1255,12 +1256,12 @@ export default function Studio() {
     if (kept((now) => now.openStep(i))) return;
     keepSize();
     follow.current = false; // a saved step doesn't start following the time again
-    const { id } = layers[i],
+    const { id } = steps[i],
       ls = save(),
       moved = ls.findIndex((l) => l.id === id); // saving a background inserts it first, which shifts the rest
     if (moved >= 0) i = moved;
     const { program, state, place } = ls[i];
-    setDrawing(null);
+    setHandDrawing(null);
     setStatus("");
     open(program, state, i, place);
   }
@@ -1275,9 +1276,9 @@ export default function Studio() {
     if (at !== document.body && !at?.closest(".st-layer")) return;
     if (active)
       return cardRef.current?.querySelector<HTMLElement>(".ts-bar")?.focus({ preventScroll: true });
-    const steps = stepsRef.current?.querySelectorAll<HTMLElement>("button.st-step");
+    const rows = stepsRef.current?.querySelectorAll<HTMLElement>("button.st-step");
     if (was)
-      (steps?.[was.editing ?? steps.length - 1] ?? steps?.[steps.length - 1])?.focus({
+      (rows?.[was.editing ?? rows.length - 1] ?? rows?.[rows.length - 1])?.focus({
         preventScroll: true,
       });
   }, [streaming, active]);
@@ -1285,7 +1286,7 @@ export default function Studio() {
   /** base: the tool to change, or null to make a new one. */
   async function ask(text: string, base = openTool(), as?: As) {
     // Finishing the path changes the open tool only when it was being drawn into it.
-    if (!text.trim() || kept((now) => now.ask(text, drawing?.into ? undefined : base))) return;
+    if (!text.trim() || kept((now) => now.ask(text, handDrawing?.into ? undefined : base))) return;
     let past = toolPast; // undo history of the tool being changed
     if (base && base.editing !== (active ? active.editing : undefined)) {
       follow.current = base.follow;
@@ -1293,7 +1294,7 @@ export default function Studio() {
       past = [];
     }
     // A request while a canvas size is being tried out applies that size.
-    let size = board;
+    let size = canvas;
     if (base && uiOf(base.program)?.typeName === "Canvas") {
       if (trial) {
         size = trial.size;
@@ -1301,16 +1302,16 @@ export default function Studio() {
       }
       base = null;
     }
-    setDrawing(null);
-    // While zoomed into a part, a request is about that part.
+    setHandDrawing(null);
+    // While zoomed into a piece, a request is about that piece.
     let within =
-      base && inside && base.editing === active?.editing && partsOf(base.program).includes(inside)
+      base && inside && base.editing === active?.editing && piecesOf(base.program).includes(inside)
         ? inside
         : null;
     if (within) setDetail(undefined);
     else go(null);
-    const selected = group.map((l) => layers.indexOf(l) + 1);
-    setPicked([]);
+    const selected = selection.map((l) => steps.indexOf(l) + 1);
+    setSelectedIds([]);
     letGo(); // voice can send a request in the middle of a drag
     abort.current?.abort();
     const ctrl = new AbortController();
@@ -1326,7 +1327,7 @@ export default function Studio() {
       setActive(null);
     }
     const key = nextKey++;
-    let saved: Layer | null = null; // the tool this request moved on from
+    let saved: Step | null = null; // the tool this request moved on from
     movedFrom.current = null;
     const show = (program: string) => {
       if (!base) setActive({ key, program, state: {}, editing: null });
@@ -1336,8 +1337,8 @@ export default function Studio() {
     /** Saves the open tool as a step, and makes the reply a tool of its own. */
     const moveOn = () => {
       const next = settled(base),
-        i = next === layers ? (base?.editing ?? -1) : next.findIndex((l) => !layers.includes(l));
-      if (next !== layers) commit({ layers: next });
+        i = next === steps ? (base?.editing ?? -1) : next.findIndex((l) => !steps.includes(l));
+      if (next !== steps) commit({ steps: next });
       saved = next[i] ?? null;
       const back = saved && {
         program: saved.program,
@@ -1347,7 +1348,7 @@ export default function Studio() {
         follow: base?.follow,
       };
       movedFrom.current = back;
-      if (spoken.current.base === base) spoken.current.base = back; // later words still refer to this part
+      if (spoken.current.base === base) spoken.current.base = back; // later words still refer to this step
       base = null;
       within = null;
       past = [];
@@ -1368,12 +1369,12 @@ export default function Studio() {
       };
     /** The step each number stands for in this request. A new tool that isn't saved yet comes after the last. */
     const numbered: (string | undefined)[] = [
-      ...layers.map((l) => l.id),
+      ...steps.map((l) => l.id),
       ...(base && base.editing == null ? [undefined] : []),
     ];
-    const openId = base?.editing != null ? layers[base.editing]?.id : undefined;
+    const openId = base?.editing != null ? steps[base.editing]?.id : undefined;
     const boxes = new Map(
-      layers.map((l) => [l.id, measured([{ el: slots[l.id] ?? null, place: l.place }])]),
+      steps.map((l) => [l.id, measured([{ el: slots[l.id] ?? null, place: l.place }])]),
     );
     const openBox =
       base &&
@@ -1382,18 +1383,18 @@ export default function Studio() {
         : measured([{ el: previewG, place: base.place }]));
     const about = (program: string) => ({
       title: titleIn(program, "Step"),
-      parts: partsOf(program).map(words),
+      pieces: piecesOf(program).map(words),
       background: isBackground(program) || undefined,
     });
     // One list of what is on the canvas, bottom to top, in the order the steps are numbered.
     const scene = {
-      steps: layers.map((l, i) =>
+      steps: steps.map((l, i) =>
         l.id === openId
           ? { step: i + 1, open: true }
           : { step: i + 1, ...about(l.program), ...round(boxes.get(l.id) ?? null) },
       ),
       openTool: base && {
-        step: (base.editing ?? layers.length) + 1,
+        step: (base.editing ?? steps.length) + 1,
         saved: base.editing != null,
         ...about(base.program),
         ...round(openBox ?? null),
@@ -1407,7 +1408,7 @@ export default function Studio() {
       const next = settled(base),
         i = next.findIndex((l) => l.id === id);
       if (i < 0) return false;
-      if (next !== layers) commit({ layers: next });
+      if (next !== steps) commit({ steps: next });
       const l = next[i],
         to: Base = {
           program: l.program,
@@ -1416,7 +1417,7 @@ export default function Studio() {
           place: l.place,
           follow: false,
         };
-      if (spoken.current.base === base) spoken.current.base = to; // later words still refer to this part
+      if (spoken.current.base === base) spoken.current.base = to; // later words still refer to this step
       base = to;
       within = null;
       past = [];
@@ -1442,7 +1443,7 @@ export default function Studio() {
           prompt: text,
           canvas: edgesOf(size),
           scene,
-          drawing: layers.flatMap(({ id, program, state, place }, i) =>
+          drawing: steps.flatMap(({ id, program, state, place }, i) =>
             id === openId ? [] : [{ step: i + 1, ...asSent(program, state), place }],
           ),
           current: base && asSent(base.program, base.state),
@@ -1472,10 +1473,10 @@ export default function Studio() {
           setPrompt((now) => now || text);
           return;
         }
-        // Samples don't say whether they are a next part, so compare titles.
+        // Samples don't say whether they are a next step, so compare titles.
         if (canMoveOn() && base && titleIn(sample.program, "") !== titleIn(base.program, ""))
           moveOn();
-        setStatus("No API key yet: this is a hand-written tool.");
+        setStatus("No API key yet: this is a sample tool.");
         // Stream it line by line, as a model would.
         await new Promise((r) => setTimeout(r, 700));
         for (const line of sample.program.split(/(?<=\n)/)) {
@@ -1512,8 +1513,8 @@ export default function Studio() {
       const aim = aimOf(program);
       // It revised a step without saying which: the only one with that title.
       if (!base && aim.step === "change" && isTool(program)) {
-        const same = layers.filter((l) => l.title === titleIn(program, ""));
-        if (same.length === 1) turnTo(layers.indexOf(same[0]) + 1);
+        const same = steps.filter((l) => l.title === titleIn(program, ""));
+        if (same.length === 1) turnTo(steps.indexOf(same[0]) + 1);
       }
       if (!isUsable(uiOf(program)))
         throw new Error(
@@ -1527,12 +1528,16 @@ export default function Studio() {
         if (ctrl.signal.aborted) return;
         if (ui.typeName === "Edit") {
           const saved = settled(base),
-            openNow = base && (saved.find((l) => !layers.includes(l))?.id ?? openId),
+            openNow = base && (saved.find((l) => !steps.includes(l))?.id ?? openId),
             idOf = (n: number) => {
               const id = numbered[n - 1];
               return n - 1 in numbered && (!id || id === openId) ? (openNow ?? undefined) : id;
             };
-          const { steps, did, now } = applyEdit(
+          const {
+            steps: edited,
+            did,
+            now,
+          } = applyEdit(
             saved,
             (ui.props?.actions as unknown[]).filter(isElementNode),
             idOf,
@@ -1541,14 +1546,14 @@ export default function Studio() {
           );
           if (!did.length)
             throw new Error("Nothing in the drawing matched that. Try naming the step.");
-          const back = openNow ? steps.findIndex((l) => l.id === now.get(openNow)) : -1;
-          if (saved !== layers) commit({ layers: saved });
-          commit({ layers: steps });
+          const back = openNow ? edited.findIndex((l) => l.id === now.get(openNow)) : -1;
+          if (saved !== steps) commit({ steps: saved });
+          commit({ steps: edited });
           flushSync(() => {
             setJob(null);
             setAfter("done");
             if (back >= 0) {
-              const l = steps[back];
+              const l = edited[back];
               follow.current = false;
               open(l.program, l.state, back, l.place);
             } else setActive(null);
@@ -1580,7 +1585,7 @@ export default function Studio() {
           // After that has rendered, so the action sees the studio as it is now.
           setTimeout(() => {
             const now = acts.current;
-            if (act === "open" && layers[on - 1]) now?.openStep(on - 1);
+            if (act === "open" && steps[on - 1]) now?.openStep(on - 1);
             else if (act === "undo") now?.undo();
             else if (act === "redo") now?.redo();
             else if (act === "add" && base) now?.apply();
@@ -1596,7 +1601,7 @@ export default function Studio() {
       if (ui?.typeName === "Draw" || ui?.typeName === "Canvas") {
         // Neither of these changes the open tool, so save it first.
         const next = settled(base);
-        if (next !== layers) commit({ layers: next });
+        if (next !== steps) commit({ steps: next });
         flushSync(() => {
           setJob(null);
           setAfter("done");
@@ -1604,13 +1609,13 @@ export default function Studio() {
           else {
             setActive(null);
             setDrawOpen(true);
-            setDrawing({ kind: ui.props?.with as DrawKind, into: false });
+            setHandDrawing({ kind: ui.props?.with as DrawKind, into: false });
           }
         });
         jobEnded.current = Date.now();
         return;
       }
-      // Bring back hand-drawn parts the reply left out, and replace its drawnByHand record with our own.
+      // Bring back hand-drawn pieces the reply left out, and replace its drawnByHand record with our own.
       if (base && ui?.typeName === "Tool")
         program = keepDrawn(program, asSent(base.program, base.state).program, base.state);
       else
@@ -1629,7 +1634,7 @@ export default function Studio() {
       const opened = nextKey; // the key open() is about to assign
       flushSync(() => {
         open(program, state, base?.editing ?? null, base?.place);
-        if (within && partsOf(program).includes(within)) go(within);
+        if (within && piecesOf(program).includes(within)) go(within);
         if (base) setToolPast([...past.filter((s) => s !== base), base]);
         setJob(null);
         // On the tour, Pip reveals the knobs of a new tool one by one.
@@ -1646,12 +1651,12 @@ export default function Studio() {
         `${aim.step === "change" || base ? "Changed" : "Made"} ${titleIn(program, "options")}`,
       );
       if (!as && aim.unsure) {
-        const moved = saved as Layer | null; // set inside moveOn, which the compiler can't see
+        const moved = saved as Step | null; // set inside moveOn, which the compiler can't see
         const other = numbered[(aim.on ?? 0) - 1] ?? moved?.id,
-          title = layers.find((l) => l.id === other)?.title ?? moved?.title;
+          title = steps.find((l) => l.id === other)?.title ?? moved?.title;
         if (base)
           setOffer({
-            say: "Or was that a new part?",
+            say: "Or was that a new step?",
             act: "Make it its own step",
             text,
             base,
@@ -1691,15 +1696,15 @@ export default function Studio() {
     ideasFor && !comparing && (!active || active.key === ideasFor.key) ? ideasFor.list : [];
   // Notes about the last reply give way to the suggestions after a few seconds.
   useEffect(() => {
-    if (!/^(Removed|No API key yet: this)/.test(status) || failed) return;
+    if (!/^(Removed|Deleted .*puts it back|No API key yet: this)/.test(status) || failed) return;
     const t = setTimeout(() => setStatusText((now) => (now === status ? "" : now)), 6000);
     return () => clearTimeout(t);
   }, [status, failed]);
-  /** Saves the open tool as a step and asks for a new part. */
-  function nextPart(text: string, from: Base | null) {
+  /** Saves the open tool as a step and asks for a new step. */
+  function nextStep(text: string, from: Base | null) {
     if (from) {
       const next = settled(from);
-      if (next !== layers) commit({ layers: next });
+      if (next !== steps) commit({ steps: next });
     }
     setActive(null);
     askAgain({ text, base: null, as: "next" });
@@ -1717,11 +1722,11 @@ export default function Studio() {
     };
     if (!offer.id) {
       putAside(); // undo can bring the revised tool back
-      return nextPart(text, base);
+      return nextStep(text, base);
     }
-    changeInstead(layers.findIndex((l) => l.id === offer.id));
+    changeInstead(steps.findIndex((l) => l.id === offer.id));
     function changeInstead(i: number) {
-      const l = layers[i];
+      const l = steps[i];
       if (!l) return;
       // Undo can bring back what was made instead.
       if (now?.editing == null) putAside();
@@ -1738,7 +1743,7 @@ export default function Studio() {
     : refining || hasShape(active?.program ?? "")
       ? "draw"
       : "wait";
-  const used = new Set(layers.map((l) => l.program));
+  const used = new Set(steps.map((l) => l.program));
   const suggestions = SAMPLE_TOOLS.filter((t) => !used.has(t.program));
 
   useEffect(() => {
@@ -1772,22 +1777,22 @@ export default function Studio() {
       className={streaming && !refining ? "st-preview is-arriving" : "st-preview"}
     />
   );
-  const chosen = box?.hits ?? group.map((l) => l.id);
-  const placeOf = (l: Layer) =>
+  const chosen = box?.hits ?? selection.map((l) => l.id);
+  const placeOf = (l: Step) =>
     placeTransform(
       moving?.ids.includes(l.id) && !isBackground(l.program)
         ? placeWithin(moving.place, l.place)
         : l.place,
     );
   const canUndo =
-    !streaming && !!(drawing || active || lastDropped("discard") || history.past.length);
+    !streaming && !!(handDrawing || active || lastDropped("discard") || history.past.length);
   const behind = active?.editing == null && !!active && isBackground(active.program);
   return (
     <div className="st-root" data-tour={after === "tour" || undefined}>
       <Steps
-        steps={layers}
+        steps={steps}
         listRef={stepsRef}
-        isOn={(i) => active?.editing === i || chosen.includes(layers[i].id)}
+        isOn={(i) => active?.editing === i || chosen.includes(steps[i].id)}
         making={
           sizing || (active ? active.editing != null : !streaming)
             ? undefined
@@ -1795,17 +1800,17 @@ export default function Studio() {
               ? null
               : titleIn(active?.program ?? "", "New")
         }
-        canvas={{ w: paper.w, h: paper.h, isOpen: sizing }}
+        canvas={{ w: canvasBox.w, h: canvasBox.h, isOpen: sizing }}
         busy={streaming}
         isMac={quickKey !== "Right Ctrl"}
         onUndo={canUndo ? undo : undefined}
-        onRedo={!streaming && !drawing && canRedo ? redo : undefined}
+        onRedo={!streaming && !handDrawing && canRedo ? redo : undefined}
         onCanvas={sizing ? undefined : () => openCanvas()}
         onStep={(i, more) => (more ? toggle(i) : openStep(i))}
         onMove={moveStep}
         onRename={rename}
         onExport={
-          (active ? isTool(active.program) : layers.length) && !streaming ? exportSvg : undefined
+          (active ? isTool(active.program) : steps.length) && !streaming ? exportSvg : undefined
         }
       />
 
@@ -1826,8 +1831,8 @@ export default function Studio() {
               aria-label={t.label}
               aria-keyshortcuts={t.key}
               data-tip={`${t.label}  ${t.key}`}
-              aria-pressed={drawing?.kind === t.kind}
-              onClick={() => (drawing?.kind === t.kind ? putDown() : pickUp(t.kind))}
+              aria-pressed={handDrawing?.kind === t.kind}
+              onClick={() => (handDrawing?.kind === t.kind ? putDown() : pickUp(t.kind))}
             >
               <Icon d={t.icon} />
             </button>
@@ -1835,7 +1840,9 @@ export default function Studio() {
         </div>
         <div
           className={
-            !comparing && (active || streaming || group.length) ? "st-stage has-card" : "st-stage"
+            !comparing && (active || streaming || selection.length)
+              ? "st-stage has-card"
+              : "st-stage"
           }
           ref={setStage}
         >
@@ -1844,12 +1851,18 @@ export default function Studio() {
               className={trial ? "st-board is-sizing" : "st-board"}
               data-inside={inside ? "" : undefined}
             >
-              <svg ref={setSvg} viewBox={viewBox} role="group" aria-label="Artboard">
-                <rect x={paper.x} y={paper.y} width={paper.w} height={paper.h} fill="#fff" />
+              <svg ref={setSvg} viewBox={viewBox} role="group" aria-label="Drawing">
+                <rect
+                  x={canvasBox.x}
+                  y={canvasBox.y}
+                  width={canvasBox.w}
+                  height={canvasBox.h}
+                  fill="#fff"
+                />
                 <g ref={artRef}>
                   {behind && preview}
-                  {layers.flatMap((l, i) => [
-                    <LayerSlot
+                  {steps.flatMap((l, i) => [
+                    <StepSlot
                       key={l.id}
                       id={l.id}
                       title={l.title}
@@ -1867,7 +1880,7 @@ export default function Studio() {
                   {active?.editing == null && !behind && preview}
                 </g>
               </svg>
-              {/* Knobs have their own SVG, so one outside the artboard can still be reached */}
+              {/* Knobs have their own SVG, so one outside the canvas can still be reached */}
               {active && (
                 <svg
                   viewBox={viewBox}
@@ -1894,7 +1907,7 @@ export default function Studio() {
                   />
                 </svg>
               )}
-              {(box || group.length > 0) && (
+              {(box || selection.length > 0) && (
                 <svg
                   viewBox={viewBox}
                   className="st-over"
@@ -1904,38 +1917,38 @@ export default function Studio() {
                   {box ? (
                     <rect className="st-marquee" x={box.x} y={box.y} width={box.w} height={box.h} />
                   ) : (
-                    groupBox &&
+                    selectionBox &&
                     still && (
                       <Frame
                         key={grip}
-                        box={groupBox}
+                        box={selectionBox}
                         place={
-                          moving?.ids.includes(group[0]?.id)
+                          moving?.ids.includes(selection[0]?.id)
                             ? { ...moving.place, cx: still.cx, cy: still.cy }
                             : still
                         }
                         unit={unit}
                         view={view}
                         onStart={noop}
-                        onChange={(place) => setMoving({ ids: group.map((l) => l.id), place })}
-                        onEnd={moveGroup}
+                        onChange={(place) => setMoving({ ids: selection.map((l) => l.id), place })}
+                        onEnd={moveSelection}
                         onCancel={letGo}
                       />
                     )
                   )}
                 </svg>
               )}
-              {drawing && !streaming && (
+              {handDrawing && !streaming && (
                 <DrawLayer
-                  key={drawing.kind}
+                  key={handDrawing.kind}
                   control={drawControl}
-                  kind={drawing.kind}
+                  kind={handDrawing.kind}
                   viewBox={viewBox}
                   place={drawInto}
                   unit={unit}
                   k={drawScale}
                   onDone={drawn}
-                  onCancel={() => setDrawing(null)}
+                  onCancel={() => setHandDrawing(null)}
                 />
               )}
               {zoomed && (
@@ -1947,8 +1960,8 @@ export default function Studio() {
                   {Math.round((100 * whole.w) / view.w)}% Show all
                 </button>
               )}
-              <Field phase={phase} board={board} at={lead} />
-              {layers.length === 0 && !active && !streaming && !drawing && !trial && (
+              <Field phase={phase} size={canvas} at={lead} />
+              {steps.length === 0 && !active && !streaming && !handDrawing && !trial && (
                 <Welcome
                   samples={suggestions.slice(0, 3)}
                   onAsk={(text) => {
@@ -1983,27 +1996,27 @@ export default function Studio() {
                 </StudioContext.Provider>
               </div>
             )}
-            {group.length > 0 && (
+            {selection.length > 0 && (
               <div className="st-card-wrap" role="region" aria-label="Selection">
                 <SelectionCard
                   key={grip}
-                  count={group.length}
-                  box={groupBox}
+                  count={selection.length}
+                  box={selectionBox}
                   onPlace={(p, live) => {
                     if (!still) return;
                     const place = { ...still, ...p };
-                    if (live) setMoving({ ids: group.map((l) => l.id), place });
+                    if (live) setMoving({ ids: selection.map((l) => l.id), place });
                     else if (JSON.stringify(place) === JSON.stringify(still)) setMoving(null);
-                    else moveGroup(place); // unchanged
+                    else moveSelection(place); // unchanged
                   }}
-                  onDuplicate={duplicateGroup}
+                  onDuplicate={duplicateSelection}
                   onDelete={() => {
-                    focusStep(layers.findLast((l) => !group.includes(l)));
-                    removeGroup();
+                    focusStep(steps.findLast((l) => !selection.includes(l)));
+                    deleteSelection();
                   }}
                   onDone={() => {
-                    focusStep(group[group.length - 1]);
-                    setPicked([]);
+                    focusStep(selection[selection.length - 1]);
+                    setSelectedIds([]);
                   }}
                 />
               </div>
@@ -2021,11 +2034,11 @@ export default function Studio() {
                 </Header>
               </div>
             )}
-            {!active && !streaming && !group.length && (
+            {!active && !streaming && !selection.length && (
               <p className="ui-note st-none">
-                {layers.length
-                  ? "Click a step, or its shape in the drawing, to open its tool here. Shift-click to pick several."
-                  : "The tool for each part opens here."}
+                {steps.length
+                  ? "Click a step, or its shape in the drawing, to open its tool here. Shift-click to select several."
+                  : "The tool for each step opens here."}
               </p>
             )}
           </aside>
@@ -2073,7 +2086,7 @@ export default function Studio() {
                         : inside
                           ? `Change ${words(inside)}: "thinner", "another colour"…`
                           : active && !sizing
-                            ? "Change this part, or say what comes next…"
+                            ? "Change this step, or say what comes next…"
                             : "What do you want to make next?"
               }
               aria-label="Ask for a tool"
@@ -2110,14 +2123,15 @@ export default function Studio() {
               <Icon d={ICONS.send} size={16} />
             </button>
           </div>
-          {/* Always one line tall, so hints don't move the artboard */}
+          {/* Always one line tall, so hints don't move the canvas */}
           <p className={failed && status ? "st-status is-error" : "st-status"} role="status">
             {failed && status && <Icon d={ICONS.alert} size={14} />}
             {status ||
-              (drawing ? (
+              (handDrawing ? (
                 [
-                  drawing.into && `Drawing into ${titleIn(active?.program ?? "", "this tool")}.`,
-                  DRAW_TOOLS.find((t) => t.kind === drawing.kind)?.hint,
+                  handDrawing.into &&
+                    `Drawing into ${titleIn(active?.program ?? "", "this tool")}.`,
+                  DRAW_TOOLS.find((t) => t.kind === handDrawing.kind)?.hint,
                 ]
                   .filter(Boolean)
                   .join(" ")
@@ -2143,7 +2157,7 @@ export default function Studio() {
                       onClick={() => {
                         cancelVoice();
                         if (ideasFor?.question) ask(idea);
-                        else nextPart(idea, openTool());
+                        else nextStep(idea, openTool());
                       }}
                     >
                       {idea}
@@ -2158,8 +2172,8 @@ export default function Studio() {
                       ? "Options ready"
                       : active
                         ? "Tool ready"
-                        : group.length
-                          ? `${group.length} selected`
+                        : selection.length
+                          ? `${selection.length} selected`
                           : ""}
                 </span>
               ))}
@@ -2170,12 +2184,12 @@ export default function Studio() {
 
       {/* Saved steps: each renders its tool's shapes into its slot in the drawing */}
       <div hidden>
-        {layers.map((l) => (
-          <SavedLayer
+        {steps.map((l) => (
+          <SavedStep
             key={l.id}
             program={l.program}
             state={l.state}
-            board={trial?.size ?? board}
+            canvas={trial?.size ?? canvas}
             target={slots[l.id] ?? null}
           />
         ))}

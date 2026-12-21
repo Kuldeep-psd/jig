@@ -115,7 +115,7 @@ function withLists(
   return write([...all.map((s) => (s === tool ? { ...s, text } : s)), ...more]);
 }
 
-/** Gives the interface and each shape written in place a statement of its own, so parts have names that outlive a change. */
+/** Gives the interface and each shape written in place a statement of its own, so pieces have names that outlive a change. */
 export function named(program: string) {
   const all = statements(program),
     root = all.find((s) => s.name === "root");
@@ -150,13 +150,13 @@ export function named(program: string) {
   return withLists(lists, { ...lists, shapes }, more);
 }
 
-/** The named parts of a tool, as the person sees them in its Parts list. */
-export const partsOf = (program: string) =>
+/** The named pieces of a tool, as the person sees them in its Pieces list. */
+export const piecesOf = (program: string) =>
   toolLists(program)?.shapes.filter((sh) => /^\w+$/.test(sh)) ?? [];
-/** Who drew what: the parts drawn by hand, written by code alone. A reply can't add to it; see keepDrawn. */
+/** Who drew what: the pieces drawn by hand, written by code alone. A reply can't add to it; see keepDrawn. */
 export const LEDGER = "drawnByHand";
 const BOUND: Record<string, number> = { PointHandle: 2, FollowTime: 3 };
-/** For each handle and panel control: the parts it changes, by name, as the parts list has them. `bound` is false for one with nothing to write to. */
+/** For each handle and panel control: the pieces it changes, by name, as the pieces list has them. `bound` is false for one with nothing to write to. */
 function reaches({ by, shapes, handles, panel }: NonNullable<ReturnType<typeof toolLists>>) {
   const reach = (item: string) => {
     const seen = new Set<string>(),
@@ -194,7 +194,7 @@ function reaches({ by, shapes, handles, panel }: NonNullable<ReturnType<typeof t
   };
   return { handles: handles.map(of), panel: panel.map(of) };
 }
-/** Which handles and panel controls still change something once the parts in `off` (by position) are removed. */
+/** Which handles and panel controls still change something once the pieces in `off` (by position) are removed. */
 export function liveControls(program: string, off: number[], always = false) {
   const lists = off.length || always ? toolLists(program) : null;
   if (!lists) return null;
@@ -204,8 +204,8 @@ export function liveControls(program: string, off: number[], always = false) {
     c.none || c.changes.some((i) => !off.includes(i));
   return { handles: all.handles.map(live), panel: all.panel.map(live) };
 }
-/** Which parts (by position) each handle and panel control changes: what shows for the whole drawing, and what for one part. `shows` marks the panel controls that bring parts in and out. */
-export function controlParts(program: string) {
+/** Which pieces (by position) each handle and panel control changes: what shows for the whole drawing, and what for one piece. `shows` marks the panel controls that bring pieces in and out. */
+export function controlPieces(program: string) {
   const lists = toolLists(program);
   if (!lists) return null;
   const all = reaches(lists);
@@ -227,7 +227,7 @@ type Assumption = {
   /** Where the controls that change it stand in their lists: more than one when each style brings its own. */
   handles: number[];
   panel: number[];
-  parts: number[];
+  pieces: number[];
 };
 const literal = (text: string | undefined): unknown => {
   try {
@@ -261,7 +261,7 @@ export function assumptions(program: string): Assumption[] {
         c.writes.includes(name) && c.changes.length > 0;
     if (typeof says !== "string" || !says.trim() || says.length > 40) continue;
     if (Array.isArray(ways)) {
-      const parts = lists.shapes.map((_, i) => i);
+      const pieces = lists.shapes.map((_, i) => i);
       if (
         ways.length &&
         ways.length <= 3 &&
@@ -276,7 +276,7 @@ export function assumptions(program: string): Assumption[] {
           ways,
           handles: [],
           panel: [],
-          parts,
+          pieces,
         });
       continue;
     }
@@ -295,7 +295,7 @@ export function assumptions(program: string): Assumption[] {
       said = says.match(/\d+(?:\.\d+)?/g);
     if (!by || (typeof value === "number" && said && !said.some((n) => Number(n) === value)))
       continue; // "12 teeth" while it draws 16
-    found.push({ item, says: says.trim(), name, value, ...at, parts: by.changes });
+    found.push({ item, says: says.trim(), name, value, ...at, pieces: by.changes });
   }
   return found.slice(0, 3);
 }
@@ -376,7 +376,7 @@ const labelOf = (text: string) =>
 const hintFor = (handles: string[]) =>
   handles.length
     ? `You can shape: ${handles.join(", ").replace(/, ([^,]*)$/, " and $1")}.`
-    : "Set it in Values.";
+    : "Set it below.";
 /** The names of the statements that root leads to. */
 function usedFrom(all: Statement[]) {
   const by = new Map(all.map((s) => [s.name, s.text])),
@@ -420,8 +420,11 @@ export function withoutDeadControls(program: string): { program: string; dropped
     dropped,
   };
 }
-/** The program as the model should see it: without the parts the person removed, which come separately so they can be asked back. */
-export function withoutParts(program: string, off: unknown): { program: string; removed?: string } {
+/** The program as the model should see it: without the pieces the person removed, which come separately so they can be asked back. */
+export function withoutPieces(
+  program: string,
+  off: unknown,
+): { program: string; removed?: string } {
   const lists = Array.isArray(off) && off.length ? toolLists(program) : null;
   if (!lists) return { program };
   const gone = lists.shapes.flatMap((s, i) =>
@@ -447,7 +450,7 @@ export function withoutParts(program: string, off: unknown): { program: string; 
 }
 /** A reply that makes a part and also offers it as what comes next ("two pointed ears" with the ears already on the head):
  *  it comes next. Returns the names of those parts, never the first, which the rest are built on. */
-export function offeredParts(program: string, ideas: string[]) {
+export function piecesInIdeas(program: string, ideas: string[]) {
   const one = (w: string) =>
     w
       .toLowerCase()
@@ -466,7 +469,7 @@ export function offeredParts(program: string, ideas: string[]) {
           .match(/[a-z]+/gi)
           ?.map(one) ?? [],
     );
-  return partsOf(program).flatMap((name, i) => {
+  return piecesOf(program).flatMap((name, i) => {
     const words = name
       .replace(/\d+$/, "")
       .replace(/([a-z])([A-Z])/g, "$1 $2")
@@ -483,7 +486,7 @@ export function offeredParts(program: string, ideas: string[]) {
 
 /** The reply without those parts, and a hint that no longer talks about them. */
 export function withoutOffered(program: string, ideas: string[]) {
-  const less = withoutParts(program, offeredParts(program, ideas)).program,
+  const less = withoutPieces(program, piecesInIdeas(program, ideas)).program,
     lists = less === program ? null : toolLists(less);
   if (!lists) return less;
   return write(
@@ -568,19 +571,19 @@ export function isUsable(ui: { typeName?: string; props?: Record<string, unknown
   if (ui?.typeName === "Command") return typeof ui.props?.do === "string";
   if (ui?.typeName === "Ask") return !!ui.props?.question && Array.isArray(ui.props.choices);
   if (ui?.typeName === "Draw") return DRAW_KINDS.includes(ui.props?.with as DrawKind);
-  const parts =
+  const pieces =
     ui?.typeName === "Compare"
       ? ui.props?.options
       : ui?.typeName === "Tool"
         ? ui.props?.shapes
         : null;
-  return Array.isArray(parts) && parts.some(Boolean);
+  return Array.isArray(pieces) && pieces.some(Boolean);
 }
 
 // ---------- Drawing by hand ----------
 export const DRAW_KINDS = ["pen", "pencil", "rectangle", "ellipse", "line", "text"] as const;
 export type DrawKind = (typeof DRAW_KINDS)[number];
-export type Drawing =
+export type HandShape =
   | { kind: "pen"; points: Pt[]; closed: boolean }
   | { kind: "pencil"; points: Pt[]; closed: boolean }
   | { kind: "rectangle"; box: [x: number, y: number, w: number, h: number] }
@@ -592,7 +595,7 @@ const INK = "#111111";
 const COLORS = `["#111111", "#e30613", "#f2a516", "#3f8f4a", "#ffffff"`;
 
 /** A drawn shape as statements. prefix keeps its $variables apart from the tool it joins; k sizes strokes and type to the canvas. */
-function part(d: Drawing, prefix: string, name: string, k: number, labelled = true) {
+function handPiece(d: HandShape, prefix: string, name: string, k: number, labelled = true) {
   const r = (n: number) => (k < 0.5 ? Math.round(n * 10) / 10 : Math.round(n));
   const sized = (n: number) => Math.max(1, Math.round(n * k));
   const v = (key: string) => `$${prefix}${key}`,
@@ -674,7 +677,10 @@ function part(d: Drawing, prefix: string, name: string, k: number, labelled = tr
       font: "sans",
     });
     shape = `Text(${v("x")}, ${v("y")}, ${v("words")}, ${v("size")}, ${v("fill")}, ${v("weight")}, ${v("font")})`;
-    handles.push(["spot", `PointHandle(${v("x")}, ${v("y")}, ${says("Position")})`]);
+    handles.push([
+      "spot",
+      `PointHandle(${v("x")}, ${v("y")}, ${says(labelled ? "Position" : "Text position")})`,
+    ]);
     panel.push(
       ["typed", `TextField(${v("words")}, ${says("Words")})`],
       ["fontSize", `Slider(${v("size")}, ${sized(12)}, ${sized(400)}, 1, ${says("Size")})`],
@@ -719,11 +725,11 @@ export const titleOf = (kind: DrawKind) => TITLES[kind];
 const names = (all: Statement[]) => `[${all.map((s) => s.name).join(", ")}]`;
 
 /** A drawn shape as a tool of its own. */
-export function drawnTool(d: Drawing, k = 1) {
-  // Named as a part from the start (rectangle1, $rectangle1_x), so it is still known as hand-drawn after the model changes the tool.
+export function drawnTool(d: HandShape, k = 1) {
+  // Named as a piece from the start (rectangle1, $rectangle1_x), so it is still known as hand-drawn after the model changes the tool.
   const title = TITLES[d.kind],
     name = `${title.toLowerCase()}1`,
-    p = part(d, `${name}_`, title, k, false),
+    p = handPiece(d, `${name}_`, title, k, false),
     shape = { name, text: p.shape };
   return write([
     { name: "root", text: "Reply(tool)" },
@@ -739,13 +745,13 @@ export function drawnTool(d: Drawing, k = 1) {
   ]);
 }
 /** The open tool with one more hand-drawn shape in it, or null when its program cannot be extended. */
-export function addToTool(program: string, d: Drawing, k = 1) {
+export function addToTool(program: string, d: HandShape, k = 1) {
   const lists = toolLists(program);
   if (!lists) return null;
   const base = TITLES[d.kind].toLowerCase();
   let n = 1;
   while ([...lists.by.keys()].some((name) => name.replace("$", "").startsWith(`${base}${n}`))) n++;
-  const p = part(d, `${base}${n}_`, `${TITLES[d.kind]} ${n}`, k),
+  const p = handPiece(d, `${base}${n}_`, `${TITLES[d.kind]} ${n}`, k),
     shape = { name: `${base}${n}`, text: p.shape };
   const add = (had: string[], more: Statement[]) => [...had, ...more.map((s) => s.name)];
   const hand = { name: LEDGER, text: JSON.stringify([...handOf(program), shape.name]) };
@@ -760,7 +766,7 @@ export function addToTool(program: string, d: Drawing, k = 1) {
   );
 }
 
-/** The parts drawn by hand, from the ledger code wrote. Never guessed from names: the model can write any name. */
+/** The pieces drawn by hand, from the ledger code wrote. Never guessed from names: the model can write any name. */
 export function handOf(program: string): string[] {
   const ledger = statements(program).find((st) => st.name === LEDGER);
   try {
@@ -775,7 +781,7 @@ const HAND = new RegExp(
     .map((t) => t.toLowerCase())
     .join("|")})(\\d+)$`,
 );
-/** Renames a part outside strings: `$old_x`, `old_x` and `old` take the new name. */
+/** Renames a piece outside strings: `$old_x`, `old_x` and `old` take the new name. */
 function renamed(text: string, from: string, to: string) {
   const word = new RegExp(`(\\$?)\\b${from}(?=_|\\b)`, "g");
   let out = "",
@@ -798,8 +804,8 @@ export function withLedger(program: string, names: string[]) {
   ]);
 }
 /**
- * The new tool, with each hand-drawn part of the old one that it left out carried in, at the values it had.
- * What someone drew by hand is never lost to a request; Remove still takes a part out.
+ * The new tool, with each hand-drawn piece of the old one that it left out carried in, at the values it had.
+ * What someone drew by hand is never lost to a request; only the person can take a piece out.
  */
 export function keepDrawn(next: string, base: string, values: Record<string, unknown> = {}) {
   const was = toolLists(base),

@@ -1,7 +1,7 @@
 // One small working program per component, run live on the Inside page. scripts/check-studio.ts checks that
 // every component has one and that it parses.
 
-/** Wraps statements as a Tool: names starting with knob go on the artboard, with ctl in the panel, the rest are drawn. */
+/** Wraps statements as a Tool: names starting with knob go on the canvas, with ctl in the panel, the rest are drawn. */
 function tool(title: string, hint: string, body: string) {
   const names = body
     .split("\n")
@@ -149,7 +149,7 @@ ctl = FollowTime($h, $m, $s, "Follow the current time")`),
 /** Components with nothing to run on their own, and why. */
 export const STUDIO_NOTES: Record<string, string> = {
   Reply:
-    "Every reply is a Reply holding one thing: a Tool, a Compare, a Canvas, a Draw, an Edit, a Command or an Ask. It also says whether it adds a part or changes one, and which.",
+    "Every reply is a Reply holding one thing: a Tool, a Compare, a Canvas, a Draw, an Edit, a Command or an Ask. It also says whether it adds a step or changes one, and which.",
   Option: "Each choice in the Compare above is one Option.",
   Assumed: "Each thing Jig decided for you, shown under the tool's name until you change it.",
   Edit: "Changes steps that are already in the drawing, in one undo step. It holds any of the six actions below.",

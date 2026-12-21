@@ -1,5 +1,5 @@
-// Hand-written tools used when there is no THESYS_API_KEY yet: a clock in parts, plus two
-// non-clock subjects. Each is the kind of program the model writes: a Tool whose handles make one part.
+// Hand-written tools used when there is no THESYS_API_KEY yet: a clock in steps, plus two
+// non-clock subjects. Each is the kind of program the model writes: a Tool whose handles make one step.
 export type SampleTool = { prompt: string; match: RegExp; program: string };
 
 export const SAMPLE_TOOLS: SampleTool[] = [
@@ -125,6 +125,6 @@ color = Swatches($red, ["#e30613", "#ff4f00", "#111111"], "Colour")`,
   },
 ];
 
-// Checked from the end, so the most specific clock part (second hand) wins over "hand", and face is last.
+// Checked from the end, so the most specific clock step (second hand) wins over "hand", and face is last.
 export const sampleFor = (prompt: string) =>
   [...SAMPLE_TOOLS].reverse().find((s) => s.match.test(prompt.trim()));

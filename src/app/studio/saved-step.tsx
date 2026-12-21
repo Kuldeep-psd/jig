@@ -3,14 +3,14 @@
 import { Renderer } from "@openuidev/react-lang";
 import { memo, useCallback, useMemo, useState } from "react";
 
-import type { Board } from "@/lib/studio/geometry";
+import type { CanvasSize } from "@/lib/studio/geometry";
 import { library, StudioContext, type StudioHost } from "@/lib/studio/library";
 import type { State } from "@/lib/studio/reply";
 
 import { useListeners } from "./draw";
 
 /** A saved step's place in the drawing. Its renderer draws into it, and a click or Enter opens the step. */
-export function LayerSlot({
+export function StepSlot({
   id,
   title,
   hidden,
@@ -59,20 +59,20 @@ export function LayerSlot({
 const noop = () => {};
 
 /** Runs a saved step's program and draws its shapes, without knobs or a card, into its slot. */
-export const SavedLayer = memo(function SavedLayer({
+export const SavedStep = memo(function SavedStep({
   program,
   state,
-  board,
+  canvas,
   target,
 }: {
   program: string;
   state: State;
-  board: Board;
+  canvas: CanvasSize;
   target: SVGGElement | null;
 }) {
   const host = useMemo<StudioHost>(
     () => ({
-      board,
+      canvas,
       previewLayer: target,
       handleLayer: null,
       apply: noop,
@@ -80,7 +80,7 @@ export const SavedLayer = memo(function SavedLayer({
       editing: false,
       frozen: true,
     }),
-    [board, target],
+    [canvas, target],
   );
   return (
     <StudioContext.Provider value={host}>

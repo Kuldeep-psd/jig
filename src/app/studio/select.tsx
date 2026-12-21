@@ -110,9 +110,9 @@ export function touches(lines: Line[], { x, y, w, h }: Box) {
   );
 }
 
-/** Where placed steps really are on the artboard: the box round what they draw, after each one's place. Null when nothing shows. */
-export function measured(parts: { el: SVGGElement | null; place?: Place }[]): Box | null {
-  const pts = parts.flatMap(({ el, place }) => {
+/** Where placed steps really are on the canvas: the box round what they draw, after each one's place. Null when nothing shows. */
+export function measured(steps: { el: SVGGElement | null; place?: Place }[]): Box | null {
+  const pts = steps.flatMap(({ el, place }) => {
     const b = el?.getBBox();
     if (!b || (!b.width && !b.height)) return [];
     const corners = [
@@ -133,16 +133,16 @@ export function measured(parts: { el: SVGGElement | null; place?: Place }[]): Bo
     y = Math.min(...ys);
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
 }
-/** The box round several placed steps on the artboard, kept current as they are drawn. `parts` must keep its identity between renders. */
-export function useGroupBox(parts: { el: SVGGElement | null; place?: Place }[]) {
+/** The box round several placed steps on the canvas, kept current as they are drawn. `steps` must keep its identity between renders. */
+export function useSelectionBox(steps: { el: SVGGElement | null; place?: Place }[]) {
   const [box, setBox] = useState<Box | null>(null);
   useLayoutEffect(() => {
-    const measure = () => setBox(measured(parts));
+    const measure = () => setBox(measured(steps));
     measure();
     const seen = new MutationObserver(measure);
-    parts.forEach(({ el }) => el && seen.observe(el, { subtree: true, childList: true }));
+    steps.forEach(({ el }) => el && seen.observe(el, { subtree: true, childList: true }));
     return () => seen.disconnect();
-  }, [parts]);
+  }, [steps]);
   return box;
 }
 
@@ -161,10 +161,10 @@ export function SelectionCard({ count, box, onPlace, onDuplicate, onDelete, onDo
     <>
       <Header
         name="Selection"
-        where={<h2 className="ui-title ts-card-title">{count} selected</h2>}
+        where={<h2 className="ui-title ts-card-title">{count} steps selected</h2>}
         about={
           <p className="ui-note ts-hint">
-            Drag any of them to move them together. Shift-click a part to add it or take it out.
+            Drag any of them to move them together. Shift-click a step to add it or take it out.
           </p>
         }
       >
@@ -179,7 +179,7 @@ export function SelectionCard({ count, box, onPlace, onDuplicate, onDelete, onDo
         </button>
       </Header>
       {box && (
-        <Details className="ts-details" role="group" aria-label="Place and size">
+        <Details className="ts-details" role="group" aria-label="Position">
           <div className="ui-group">
             <div className="ui-pair">
               <NumberField

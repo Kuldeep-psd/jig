@@ -10,7 +10,7 @@ const glyphOf = (program: string) =>
     ? "diamond"
     : "circle";
 
-/** What the empty artboard says, with a few requests to start from. */
+/** What the empty canvas says, with a few requests to start from. */
 export function Welcome({
   samples,
   onAsk,

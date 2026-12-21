@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, type MutableRefObject } from "react";
 
-import type { Board } from "@/lib/studio/geometry";
+import type { CanvasSize } from "@/lib/studio/geometry";
 import { KNOB, KNOB_RGB } from "@/lib/studio/look";
 
 import type { Lead } from "./pip";
@@ -32,11 +32,11 @@ function roam(t: number, W: number, H: number, START: number[]) {
 
 export function Field({
   phase,
-  board,
+  size,
   at,
 }: {
   phase: FieldPhase;
-  board: Board;
+  size: CanvasSize;
   at: MutableRefObject<Lead>;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -66,9 +66,9 @@ export function Field({
     let raf = 0,
       last = now();
     // Any canvas is drawn at the same area, so the grid keeps its density and the sweep its pace.
-    const u = Math.sqrt(board.w * board.h) / 1000,
-      W = board.w / u,
-      H = board.h / u,
+    const u = Math.sqrt(size.w * size.h) / 1000,
+      W = size.w / u,
+      H = size.h / u,
       START = [W / 2, H + 10];
     const cols = Math.round(W / STEP),
       rows = Math.round(H / STEP);
@@ -187,7 +187,7 @@ export function Field({
     };
     frame();
     return () => cancelAnimationFrame(raf);
-  }, [phase, board.w, board.h, at]);
+  }, [phase, size.w, size.h, at]);
 
   return <canvas ref={ref} className="st-field" aria-hidden="true" />;
 }
