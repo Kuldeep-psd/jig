@@ -101,7 +101,7 @@ function knobProblems(program: string, board: Edges) {
       // A short length from the centre is right for a pivoting Bar's own length or tail; a rim's thickness never is.
       const v = `\\${a[0]}\\b`,
         ofBar = new RegExp(`Bar\\(500, 500,[^\\n]*${v}`).test(shapes),
-        ofStroke = new RegExp(`Circle\\([^\\n]*,\\s*${v}\\s*\\)`).test(shapes);
+        ofStroke = new RegExp(`(?:Circle|Polygon)\\([^\\n]*,\\s*${v}\\s*\\)`).test(shapes);
       if (
         n(1) === 500 &&
         n(2) === 500 &&

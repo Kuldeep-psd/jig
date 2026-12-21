@@ -1,7 +1,7 @@
 // What to say while a reply streams in, read from the lines that have arrived so far.
 
 const SHAPES =
-  "Circle|Ellipse|Rect|Backdrop|Along|Line|Path|Text|Bar|Shape|Group|Cut|Radial|RadialLabels|Mirror|Repeat";
+  "Circle|Ellipse|Polygon|Rect|Backdrop|Along|Line|Path|Text|Bar|Shape|Group|Cut|Radial|RadialLabels|Mirror|Repeat";
 const SHAPE_TYPE = new RegExp(`^(?:${SHAPES})$`);
 const HAS_CARD = /[=(]\s*(?:Tool|Compare)\(\s*"[^"]+"\s*,\s*"[^"]+"/;
 const HAS_SHAPE = new RegExp(`\\b(?:${SHAPES})\\([^\\n]*\\n`);

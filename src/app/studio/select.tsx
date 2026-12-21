@@ -10,7 +10,7 @@ import { NumberField } from "@/lib/studio/number-field";
 
 type Line = [number, number][];
 
-const SHAPES = "path, circle, ellipse, rect, line, text";
+const SHAPES = "path, circle, ellipse, polygon, rect, line, text";
 /** Whether a point on screen is on what `el` paints. */
 function covers(el: Element, at: DOMPoint) {
   const to = el instanceof SVGGeometryElement && el.getScreenCTM();

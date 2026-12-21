@@ -183,6 +183,35 @@ const Ellipse = defineComponent({
     />
   ),
 });
+const Polygon = defineComponent({
+  name: "Polygon",
+  description:
+    "A regular shape with straight sides: 3 is a triangle, 5 a pentagon, 6 a hexagon. r is the distance from cx,cy to its corners. The first corner points straight up; turn rotates it, in degrees. Give sides a $variable and a CountHandle.",
+  props: z.object({
+    cx: z.number(),
+    cy: z.number(),
+    r: z.number(),
+    sides: z.number(),
+    ...paint,
+    turn: z.number().optional(),
+  }),
+  component: ({ props }) => {
+    const sides = Math.min(100, Math.max(3, Math.round(num(props.sides, 3))));
+    return (
+      <polygon
+        points={Array.from({ length: sides }, (_, i) =>
+          polar(
+            num(props.cx),
+            num(props.cy),
+            Math.max(0, num(props.r)),
+            num(props.turn) + (i * 360) / sides,
+          ).join(),
+        ).join(" ")}
+        {...paintAttrs(props, true)}
+      />
+    );
+  },
+});
 const Rect = defineComponent({
   name: "Rect",
   description: "Rectangle; rx rounds the corners.",
@@ -348,7 +377,7 @@ const Backdrop = defineComponent({
     );
   },
 });
-const basicShapes = [Circle, Ellipse, Rect, Line, Path, Shape, Text, Bar];
+const basicShapes = [Circle, Ellipse, Polygon, Rect, Line, Path, Shape, Text, Bar];
 const basic = z.union(
   basicShapes.map((s) => s.ref) as [typeof Circle.ref, ...(typeof Circle.ref)[]],
 );
@@ -2713,6 +2742,7 @@ export const library = createLibrary({
       components: [
         "Circle",
         "Ellipse",
+        "Polygon",
         "Rect",
         "Line",
         "Path",
@@ -2768,14 +2798,15 @@ export const promptOptions = {
     "Any subject is possible: a logo, a leaf, a gear, a landscape, lettering, a pattern. Pick the components that fit this part; do not reach for the same few.",
     "Every value the person will want to adjust is a $variable with a sensible default, and the preview shapes read those $variables so the preview moves live.",
     "Spatial values (position, size, radius, angle, length, count around a centre, the points of a free form) get a handle on the artboard, placed on the thing it changes. Put in panel only what cannot be dragged: the part's colour, a style, words. Expose only what matters for this step.",
-    "Place each knob where its effect shows: work out its position at the default values and check that it lands on the edge it moves, on the artboard, at least 40 from every other knob. A width or thickness uses WidthHandle centred on that part; never measure one from 500,500, which leaves the knob in the middle of the drawing. A CountHandle ring sits just outside or just inside the parts it counts and follows their size. Choose min and max so the part stays on the artboard.",
+    "Place each knob where its effect shows: work out its position at the default values and check that it lands on the edge it moves, on the artboard, at least 40 from every other knob. A width or thickness uses WidthHandle centred on that part; never measure one from 500,500, which leaves the knob in the middle of the drawing. A CountHandle ring sits just outside or just inside the parts it counts and follows their size. Choose min and max so the part stays on the artboard. The frame round every tool already turns the whole part about its middle, so add an angle knob only when they ask for one or the part turns about another point, like a clock hand.",
+    "A triangle, pentagon, hexagon or any other regular shape with straight sides is one Polygon, its fill and its outline in the same call. Its number of sides is always a $variable with a CountHandle from 3 to 12 (higher when they ask for more sides), on a ring at 0.6 of its radius, even when they named the shape, so they can try others; its RadiusHandle takes -360 / $sides as at, plus its turn if it has one, which keeps that knob on a corner. A square is a Rect with one $side for both its width and height, sized by WidthHandle($side, 500, 500, 90). Making a round part into one swaps its Circle for a Polygon and keeps its other $variables and knobs. Never build one from triangles, and never draw a shape's fill and its outline as two shapes that have to match.",
     "For a free form, keep its points in a $variable list, draw it with Shape and give it a PointsHandle. Use 4 to 10 points. If it is symmetric, draw one half inside Mirror so both halves follow.",
     'Bind handles and controls to bare $variables, e.g. AngleHandle($tilt, 500, 500, 300, "Tilt"). An expression in a bound slot cannot be dragged, and neither can an item of a list ($p[0]): give a point its own two $variables ($px, $py) with PointHandle, or keep several in one list with PointsHandle.',
     "Build on the existing drawing: scene gives where each step and the open tool really are (measured boxes and centres, in artboard units), so place new parts against those; a layer's state holds the values the person set. Never redraw an existing layer, except the open tool when you are changing it. Draw only what was asked: no sky, ground or background of your own.",
     "Never hide part of a shape under one painted in a background colour: the patch shows as soon as something else is behind it. Use Cut.",
     "Coordinates are artboard units; stay inside the canvas edges given with the request, and draw backgrounds, skies, sea and ground with Backdrop. Angles are degrees clockwise from 12 o'clock, as in rotate(). Repeat around a centre with Radial, in a line with Repeat, along a drawn line with Along; place at an angle with @PolarX/@PolarY.",
     'Name handles and controls in plain words that say which part they are for ("Petal tip", "Tooth depth", "Core colour").',
-    'Start values at what the request implies. Then end the Tool with assumed: up to 3 choices you made that the request left open, biggest first: the ones that would make you draw something else. First, how you took the request, whenever it could fairly have meant something of another form: which kind of thing it is, or what it is made of on the page. Asked for "the hours", you chose numerals over bars; for "a boat", a sailing boat over a rowing boat; for "a chair", one seen from the side. List each as Assumed("Numerals", ["Bars", "Dots"]) with the other ways you can draw it. Then a count or an arrangement, as Assumed("12 teeth", $teeth) with the one $variable that holds it; any number in the words is that $variable\'s value. A colour, a font, a corner or a thickness only when nothing bigger was left open. Never list what they asked for or have set themselves, and leave assumed out when nothing was left open.',
+    'Start values at what the request implies. Then end the Tool with assumed: up to 3 choices you made that the request left open, biggest first: the ones that would make you draw something else. First, how you took the request, whenever it could fairly have meant something of another form: which kind of thing it is, or what it is made of on the page. Asked for "the hours", you chose numerals over bars; for "a boat", a sailing boat over a rowing boat; for "a chair", one seen from the side. List each as Assumed("Numerals", ["Bars", "Dots"]) with the other ways you can draw it. Then a count or an arrangement, as Assumed("12 teeth", $teeth) with the one $variable that holds it; any number in the words is that $variable\'s value. A colour, a font, a corner or a thickness only when nothing bigger was left open. Never list what they asked for, in so many words or not (a triangle has 3 sides), or have set themselves, and leave assumed out when nothing was left open.',
   ],
   examples: [
     `root = Reply(leafTool, ideas)
@@ -2800,18 +2831,20 @@ ribTint = Swatches($ribColor, ["#ffffff", "#cfe8c9", "#1f4d2b"], "Midrib colour"
 ideas = ["veins on each side", "a stem under it"]`,
     `root = Reply(choices, ideas)
 choices = Compare("Badge shapes", "Three shapes on your drawing; pick one, then resize and recolour it.", badge, [round, hex, burst])
-badge = Tool("Badge", "A plain badge, ready for lettering.", [circle, hexagon, star], [size], [shape, color], "Add badge")
+badge = Tool("Badge", "A plain badge, ready for lettering.", [circle, hexagon, star], [size, sides], [shape, color], "Add badge")
 $shape = "round"
 $r = 300
+$sides = 6
 $color = "#1f3a5f"
 circle = Show($shape == "round", [Circle(500, 500, $r, $color)])
-hexagon = Show($shape == "hex", [Radial(6, 500, 500, [Shape([[500, 500], [500 - $r * 0.5, 500 - $r * 0.87], [500 + $r * 0.5, 500 - $r * 0.87]], true, false, $color, $color, 1)])])
+hexagon = Show($shape == "hex", [Polygon(500, 500, $r, $sides, $color)])
 star = Show($shape == "burst", [Radial(16, 500, 500, [Shape([[500 - $r * 0.2, 500 - $r * 0.78], [500, 500 - $r], [500 + $r * 0.2, 500 - $r * 0.78]], true, false, $color)]), Circle(500, 500, $r * 0.8, $color)])
-size = RadiusHandle($r, 500, 500, "Size", 80, 460)
-shape = SegmentedControl($shape, [{value: "round", label: "Round"}, {value: "hex", label: "Hexagon"}, {value: "burst", label: "Burst"}])
+size = RadiusHandle($r, 500, 500, "Size", 80, 460, -360 / $sides)
+sides = Show($shape == "hex", [CountHandle($sides, 500, 500, $r * 0.6, 3, 12, "Sides")])
+shape = SegmentedControl($shape, [{value: "round", label: "Round"}, {value: "hex", label: "Straight sides"}, {value: "burst", label: "Burst"}])
 color = Swatches($color, ["#1f3a5f", "#b5462e", "#c9a227", "#3f8f4a"], "Colour")
 round = Option("Round", {shape: "round"}, "Classic seal")
-hex = Option("Hexagon", {shape: "hex", color: "#3f8f4a"}, "Flat-sided, technical")
+hex = Option("Hexagon", {shape: "hex", sides: 6, color: "#3f8f4a"}, "Flat-sided, technical")
 burst = Option("Burst", {shape: "burst", r: 280, color: "#b5462e"}, "Loud, sticker-like")
 ideas = ["a ribbon under the badge", "lettering around the rim"]`,
     `root = Reply(night)

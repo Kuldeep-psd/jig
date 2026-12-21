@@ -6,7 +6,7 @@
       "description": "The whole reply: ui is a Compare whenever the person wants to see more than one version (options, styles, ideas, alternatives, which looks better), even of one part; a Canvas to change the artboard's size or ratio; a Draw when they ask to draw by hand; an Edit to change several steps, or to move, reorder, copy or remove any; a Command for Jig's own buttons; an Ask when no reading is likely enough or Jig can't do it; otherwise a Tool to make or change one part. next holds the 2 or 3 parts to build after this one, in order, each a short request in the person's words. step goes with a Tool or a Compare once there is a drawing: \"next\" when ui is about another part, so the open one is kept as its own layer; \"change\" when ui is a part that already exists, revised. on is the number of the saved step that ui revises; leave it out for the open tool. unsure is true only when the request could just as well mean the other of \"next\" and \"change\"; with \"next\", on then says which step it might have meant."
     },
     "Tool": {
-      "signature": "Tool(title: string, hint: string, shapes: (Circle | Ellipse | Rect | Line | Path | Shape | Text | Bar | Group | Cut | Radial | RadialLabels | Mirror | Repeat | Along | Backdrop | Show)[], handles: (PointHandle | PointsHandle | RadiusHandle | AngleHandle | LengthHandle | WidthHandle | CountHandle | Show)[], panel?: (Slider | SegmentedControl | Swatches | TextField | FollowTime)[], apply: string, assumed?: Assumed[])",
+      "signature": "Tool(title: string, hint: string, shapes: (Circle | Ellipse | Polygon | Rect | Line | Path | Shape | Text | Bar | Group | Cut | Radial | RadialLabels | Mirror | Repeat | Along | Backdrop | Show)[], handles: (PointHandle | PointsHandle | RadiusHandle | AngleHandle | LengthHandle | WidthHandle | CountHandle | Show)[], panel?: (Slider | SegmentedControl | Swatches | TextField | FollowTime)[], apply: string, assumed?: Assumed[])",
       "description": "One tool for one step: one part of the drawing, which becomes one layer. title names that part (1 to 3 words); hint says what can be shaped, in one short sentence. shapes are the live preview of what Apply adds to the drawing and must read the same $variables the handles write. handles go on the artboard where they act. panel holds what cannot be dragged on the art (colour, style, words), at most 3 controls. apply is the button label, a verb phrase like \"Add ticks\". assumed lists up to 3 choices you made that the request left open."
     },
     "Assumed": {
@@ -73,6 +73,10 @@
       "signature": "Ellipse(cx: number, cy: number, rx: number, ry: number, fill?: string, stroke?: string, strokeWidth?: number)",
       "description": "Ellipse at cx,cy with horizontal radius rx and vertical radius ry."
     },
+    "Polygon": {
+      "signature": "Polygon(cx: number, cy: number, r: number, sides: number, fill?: string, stroke?: string, strokeWidth?: number, turn?: number)",
+      "description": "A regular shape with straight sides: 3 is a triangle, 5 a pentagon, 6 a hexagon. r is the distance from cx,cy to its corners. The first corner points straight up; turn rotates it, in degrees. Give sides a $variable and a CountHandle."
+    },
     "Rect": {
       "signature": "Rect(x: number, y: number, width: number, height: number, rx?: number, fill?: string, stroke?: string, strokeWidth?: number)",
       "description": "Rectangle; rx rounds the corners."
@@ -98,27 +102,27 @@
       "description": "A bar pointing from a pivot cx,cy at angle (degrees clockwise from 12 o'clock): length in front of the pivot, tail behind it, width at the pivot, tipWidth at the far end (smaller tapers it). For hands, needles, spokes, rays."
     },
     "Group": {
-      "signature": "Group(children: (Circle | Ellipse | Rect | Line | Path | Shape | Text | Bar)[], transform?: string, opacity?: number)",
+      "signature": "Group(children: (Circle | Ellipse | Polygon | Rect | Line | Path | Shape | Text | Bar)[], transform?: string, opacity?: number)",
       "description": "Shapes moved together; transform like \"rotate(30 500 500)\" or \"translate(10 0)\"."
     },
     "Cut": {
-      "signature": "Cut(shapes: (Circle | Ellipse | Rect | Line | Path | Shape | Text | Bar | Group)[], holes: (Circle | Ellipse | Rect | Line | Path | Shape | Text | Bar | Group)[])",
+      "signature": "Cut(shapes: (Circle | Ellipse | Polygon | Rect | Line | Path | Shape | Text | Bar | Group)[], holes: (Circle | Ellipse | Polygon | Rect | Line | Path | Shape | Text | Bar | Group)[])",
       "description": "Draws shapes with holes cut clean through them wherever a shape in holes covers them, like Illustrator's minus front: a crescent (a circle with an offset circle cut out), a ring, windows, a keyhole, a bite. What is behind shows through the holes; the holes' own colours do not matter."
     },
     "Radial": {
-      "signature": "Radial(count: number, cx: number, cy: number, children: (Circle | Ellipse | Rect | Line | Path | Shape | Text | Bar | Group | Cut)[], skipEvery?: number, startAngle?: number)",
+      "signature": "Radial(count: number, cx: number, cy: number, children: (Circle | Ellipse | Polygon | Rect | Line | Path | Shape | Text | Bar | Group | Cut)[], skipEvery?: number, startAngle?: number)",
       "description": "Repeats its children count times around cx,cy, evenly, like Illustrator's rotate-copies: petals, spokes, gear teeth, rays, ticks. Draw the children once at the 12 o'clock position. skipEvery leaves out every Nth copy (count 60 with skipEvery 5 leaves a gap every 5th). startAngle turns the whole ring."
     },
     "Mirror": {
-      "signature": "Mirror(axis: \"vertical\" | \"horizontal\", at: number, children: (Circle | Ellipse | Rect | Line | Path | Shape | Text | Bar | Group | Cut | Radial)[])",
+      "signature": "Mirror(axis: \"vertical\" | \"horizontal\", at: number, children: (Circle | Ellipse | Polygon | Rect | Line | Path | Shape | Text | Bar | Group | Cut | Radial)[])",
       "description": "Draws its children and their mirror image across a line: axis \"vertical\" flips across x = at (left-right symmetry), \"horizontal\" across y = at. Draw one half; the other follows every edit."
     },
     "Repeat": {
-      "signature": "Repeat(count: number, dx: number, dy: number, children: (Circle | Ellipse | Rect | Line | Path | Shape | Text | Bar | Group | Cut)[])",
+      "signature": "Repeat(count: number, dx: number, dy: number, children: (Circle | Ellipse | Polygon | Rect | Line | Path | Shape | Text | Bar | Group | Cut)[])",
       "description": "Repeats its children count times in a line, each copy moved dx,dy further. For stripes, rows of dots, fences, steps."
     },
     "Along": {
-      "signature": "Along(points: number[][], count: number, children: (Circle | Ellipse | Rect | Line | Path | Shape | Text | Bar | Group | Cut)[], turn?: boolean)",
+      "signature": "Along(points: number[][], count: number, children: (Circle | Ellipse | Polygon | Rect | Line | Path | Shape | Text | Bar | Group | Cut)[], turn?: boolean)",
       "description": "Repeats its children count times, evenly spaced along the smooth line through points [[x,y], ...]: birds on a flight path, beads, footprints, trees along a ridge, stitches. Draw the children once around 0,0. turn true makes each copy face along the line (drawn pointing right). Use this, not one shape per point, whenever things follow a line the person drew."
     },
     "Backdrop": {
@@ -130,7 +134,7 @@
       "description": "Upright labels spaced evenly round a circle of radius r, the first at 12 o'clock, then clockwise. For numerals, compass points, labels round a badge."
     },
     "Show": {
-      "signature": "Show(when: boolean, children: (Circle | Ellipse | Rect | Line | Path | Shape | Text | Bar | Group | Cut | Radial | RadialLabels | Mirror | Repeat | Along | Backdrop | PointHandle | PointsHandle | RadiusHandle | AngleHandle | LengthHandle | WidthHandle | CountHandle)[])",
+      "signature": "Show(when: boolean, children: (Circle | Ellipse | Polygon | Rect | Line | Path | Shape | Text | Bar | Group | Cut | Radial | RadialLabels | Mirror | Repeat | Along | Backdrop | PointHandle | PointsHandle | RadiusHandle | AngleHandle | LengthHandle | WidthHandle | CountHandle)[])",
       "description": "Draws its children only while when is true, e.g. Show($style == \"dots\", [...]). Gate each style's shapes with one, and its handles with another of the same condition, so switching style really swaps what is drawn and what can be dragged."
     },
     "PointHandle": {
@@ -214,6 +218,7 @@
       "components": [
         "Circle",
         "Ellipse",
+        "Polygon",
         "Rect",
         "Line",
         "Path",
@@ -566,6 +571,9 @@
       "Ellipse": {
         "$ref": "#/$defs/Ellipse"
       },
+      "Polygon": {
+        "$ref": "#/$defs/Polygon"
+      },
       "Rect": {
         "$ref": "#/$defs/Rect"
       },
@@ -667,6 +675,7 @@
       "Ask",
       "Circle",
       "Ellipse",
+      "Polygon",
       "Rect",
       "Line",
       "Path",
@@ -771,6 +780,9 @@
                     },
                     {
                       "$ref": "#/$defs/Ellipse"
+                    },
+                    {
+                      "$ref": "#/$defs/Polygon"
                     },
                     {
                       "$ref": "#/$defs/Rect"
@@ -958,6 +970,43 @@
         ],
         "additionalProperties": false,
         "description": "Ellipse at cx,cy with horizontal radius rx and vertical radius ry."
+      },
+      "Polygon": {
+        "type": "object",
+        "properties": {
+          "cx": {
+            "type": "number"
+          },
+          "cy": {
+            "type": "number"
+          },
+          "r": {
+            "type": "number"
+          },
+          "sides": {
+            "type": "number"
+          },
+          "fill": {
+            "type": "string"
+          },
+          "stroke": {
+            "type": "string"
+          },
+          "strokeWidth": {
+            "type": "number"
+          },
+          "turn": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "cx",
+          "cy",
+          "r",
+          "sides"
+        ],
+        "additionalProperties": false,
+        "description": "A regular shape with straight sides: 3 is a triangle, 5 a pentagon, 6 a hexagon. r is the distance from cx,cy to its corners. The first corner points straight up; turn rotates it, in degrees. Give sides a $variable and a CountHandle."
       },
       "Rect": {
         "type": "object",
@@ -1182,6 +1231,9 @@
                   "$ref": "#/$defs/Ellipse"
                 },
                 {
+                  "$ref": "#/$defs/Polygon"
+                },
+                {
                   "$ref": "#/$defs/Rect"
                 },
                 {
@@ -1231,6 +1283,9 @@
                       "$ref": "#/$defs/Ellipse"
                     },
                     {
+                      "$ref": "#/$defs/Polygon"
+                    },
+                    {
                       "$ref": "#/$defs/Rect"
                     },
                     {
@@ -1267,6 +1322,9 @@
                     },
                     {
                       "$ref": "#/$defs/Ellipse"
+                    },
+                    {
+                      "$ref": "#/$defs/Polygon"
                     },
                     {
                       "$ref": "#/$defs/Rect"
@@ -1325,6 +1383,9 @@
                     },
                     {
                       "$ref": "#/$defs/Ellipse"
+                    },
+                    {
+                      "$ref": "#/$defs/Polygon"
                     },
                     {
                       "$ref": "#/$defs/Rect"
@@ -1443,6 +1504,9 @@
                       "$ref": "#/$defs/Ellipse"
                     },
                     {
+                      "$ref": "#/$defs/Polygon"
+                    },
+                    {
                       "$ref": "#/$defs/Rect"
                     },
                     {
@@ -1506,6 +1570,9 @@
                     },
                     {
                       "$ref": "#/$defs/Ellipse"
+                    },
+                    {
+                      "$ref": "#/$defs/Polygon"
                     },
                     {
                       "$ref": "#/$defs/Rect"
@@ -1572,6 +1639,9 @@
                     },
                     {
                       "$ref": "#/$defs/Ellipse"
+                    },
+                    {
+                      "$ref": "#/$defs/Polygon"
                     },
                     {
                       "$ref": "#/$defs/Rect"
@@ -1650,6 +1720,9 @@
                     },
                     {
                       "$ref": "#/$defs/Ellipse"
+                    },
+                    {
+                      "$ref": "#/$defs/Polygon"
                     },
                     {
                       "$ref": "#/$defs/Rect"
@@ -4126,19 +4199,20 @@
       "Any subject is possible: a logo, a leaf, a gear, a landscape, lettering, a pattern. Pick the components that fit this part; do not reach for the same few.",
       "Every value the person will want to adjust is a $variable with a sensible default, and the preview shapes read those $variables so the preview moves live.",
       "Spatial values (position, size, radius, angle, length, count around a centre, the points of a free form) get a handle on the artboard, placed on the thing it changes. Put in panel only what cannot be dragged: the part's colour, a style, words. Expose only what matters for this step.",
-      "Place each knob where its effect shows: work out its position at the default values and check that it lands on the edge it moves, on the artboard, at least 40 from every other knob. A width or thickness uses WidthHandle centred on that part; never measure one from 500,500, which leaves the knob in the middle of the drawing. A CountHandle ring sits just outside or just inside the parts it counts and follows their size. Choose min and max so the part stays on the artboard.",
+      "Place each knob where its effect shows: work out its position at the default values and check that it lands on the edge it moves, on the artboard, at least 40 from every other knob. A width or thickness uses WidthHandle centred on that part; never measure one from 500,500, which leaves the knob in the middle of the drawing. A CountHandle ring sits just outside or just inside the parts it counts and follows their size. Choose min and max so the part stays on the artboard. The frame round every tool already turns the whole part about its middle, so add an angle knob only when they ask for one or the part turns about another point, like a clock hand.",
+      "A triangle, pentagon, hexagon or any other regular shape with straight sides is one Polygon, its fill and its outline in the same call. Its number of sides is always a $variable with a CountHandle from 3 to 12 (higher when they ask for more sides), on a ring at 0.6 of its radius, even when they named the shape, so they can try others; its RadiusHandle takes -360 / $sides as at, plus its turn if it has one, which keeps that knob on a corner. A square is a Rect with one $side for both its width and height, sized by WidthHandle($side, 500, 500, 90). Making a round part into one swaps its Circle for a Polygon and keeps its other $variables and knobs. Never build one from triangles, and never draw a shape's fill and its outline as two shapes that have to match.",
       "For a free form, keep its points in a $variable list, draw it with Shape and give it a PointsHandle. Use 4 to 10 points. If it is symmetric, draw one half inside Mirror so both halves follow.",
       "Bind handles and controls to bare $variables, e.g. AngleHandle($tilt, 500, 500, 300, \"Tilt\"). An expression in a bound slot cannot be dragged, and neither can an item of a list ($p[0]): give a point its own two $variables ($px, $py) with PointHandle, or keep several in one list with PointsHandle.",
       "Build on the existing drawing: scene gives where each step and the open tool really are (measured boxes and centres, in artboard units), so place new parts against those; a layer's state holds the values the person set. Never redraw an existing layer, except the open tool when you are changing it. Draw only what was asked: no sky, ground or background of your own.",
       "Never hide part of a shape under one painted in a background colour: the patch shows as soon as something else is behind it. Use Cut.",
       "Coordinates are artboard units; stay inside the canvas edges given with the request, and draw backgrounds, skies, sea and ground with Backdrop. Angles are degrees clockwise from 12 o'clock, as in rotate(). Repeat around a centre with Radial, in a line with Repeat, along a drawn line with Along; place at an angle with @PolarX/@PolarY.",
       "Name handles and controls in plain words that say which part they are for (\"Petal tip\", \"Tooth depth\", \"Core colour\").",
-      "Start values at what the request implies. Then end the Tool with assumed: up to 3 choices you made that the request left open, biggest first: the ones that would make you draw something else. First, how you took the request, whenever it could fairly have meant something of another form: which kind of thing it is, or what it is made of on the page. Asked for \"the hours\", you chose numerals over bars; for \"a boat\", a sailing boat over a rowing boat; for \"a chair\", one seen from the side. List each as Assumed(\"Numerals\", [\"Bars\", \"Dots\"]) with the other ways you can draw it. Then a count or an arrangement, as Assumed(\"12 teeth\", $teeth) with the one $variable that holds it; any number in the words is that $variable's value. A colour, a font, a corner or a thickness only when nothing bigger was left open. Never list what they asked for or have set themselves, and leave assumed out when nothing was left open."
+      "Start values at what the request implies. Then end the Tool with assumed: up to 3 choices you made that the request left open, biggest first: the ones that would make you draw something else. First, how you took the request, whenever it could fairly have meant something of another form: which kind of thing it is, or what it is made of on the page. Asked for \"the hours\", you chose numerals over bars; for \"a boat\", a sailing boat over a rowing boat; for \"a chair\", one seen from the side. List each as Assumed(\"Numerals\", [\"Bars\", \"Dots\"]) with the other ways you can draw it. Then a count or an arrangement, as Assumed(\"12 teeth\", $teeth) with the one $variable that holds it; any number in the words is that $variable's value. A colour, a font, a corner or a thickness only when nothing bigger was left open. Never list what they asked for, in so many words or not (a triangle has 3 sides), or have set themselves, and leave assumed out when nothing was left open."
     ],
     "examples": [
       "root = Reply(leafTool, ideas)\nleafTool = Tool(\"Leaf\", \"Both halves mirror each other.\", [leaf], [base, outline], [leafTint], \"Add leaf\", [Assumed(\"Smooth pointed leaf\", [\"Round leaf\", \"Lobed oak leaf\"])])\n$base = 780\n$edge = [[500, 200], [400, 330], [370, 500], [430, 680]]\n$leafColor = \"#3f8f4a\"\nleaf = Mirror(\"vertical\", 500, [Shape(@Concat($edge, [[500, $base]]), false, true, $leafColor, $leafColor, 2)])\nbase = PointHandle(500, $base, \"Leaf base\")\noutline = PointsHandle($edge, \"Edge\")\nleafTint = Swatches($leafColor, [\"#3f8f4a\", \"#7bb662\", \"#c9a227\", \"#b5462e\"], \"Leaf colour\")\nideas = [\"a midrib down the middle\", \"a stem under it\", \"veins on each side\"]",
       "root = Reply(ribTool, ideas, \"next\")\nribTool = Tool(\"Midrib\", \"Runs up the middle of the leaf.\", [rib], [tip, wide], [ribTint], \"Add midrib\", [Assumed(\"White midrib\", $ribColor)])\n$ribLength = 560\n$ribWidth = 6\n$ribColor = \"#ffffff\"\nrib = Line(500, 780, 500, 780 - $ribLength, $ribColor, $ribWidth)\ntip = LengthHandle($ribLength, 500, 780, 0, \"Midrib length\", 60, 580)\nwide = WidthHandle($ribWidth, 500, 780 - $ribLength * 0.3, 90, \"Midrib width\", 1, 40)\nribTint = Swatches($ribColor, [\"#ffffff\", \"#cfe8c9\", \"#1f4d2b\"], \"Midrib colour\")\nideas = [\"veins on each side\", \"a stem under it\"]",
-      "root = Reply(choices, ideas)\nchoices = Compare(\"Badge shapes\", \"Three shapes on your drawing; pick one, then resize and recolour it.\", badge, [round, hex, burst])\nbadge = Tool(\"Badge\", \"A plain badge, ready for lettering.\", [circle, hexagon, star], [size], [shape, color], \"Add badge\")\n$shape = \"round\"\n$r = 300\n$color = \"#1f3a5f\"\ncircle = Show($shape == \"round\", [Circle(500, 500, $r, $color)])\nhexagon = Show($shape == \"hex\", [Radial(6, 500, 500, [Shape([[500, 500], [500 - $r * 0.5, 500 - $r * 0.87], [500 + $r * 0.5, 500 - $r * 0.87]], true, false, $color, $color, 1)])])\nstar = Show($shape == \"burst\", [Radial(16, 500, 500, [Shape([[500 - $r * 0.2, 500 - $r * 0.78], [500, 500 - $r], [500 + $r * 0.2, 500 - $r * 0.78]], true, false, $color)]), Circle(500, 500, $r * 0.8, $color)])\nsize = RadiusHandle($r, 500, 500, \"Size\", 80, 460)\nshape = SegmentedControl($shape, [{value: \"round\", label: \"Round\"}, {value: \"hex\", label: \"Hexagon\"}, {value: \"burst\", label: \"Burst\"}])\ncolor = Swatches($color, [\"#1f3a5f\", \"#b5462e\", \"#c9a227\", \"#3f8f4a\"], \"Colour\")\nround = Option(\"Round\", {shape: \"round\"}, \"Classic seal\")\nhex = Option(\"Hexagon\", {shape: \"hex\", color: \"#3f8f4a\"}, \"Flat-sided, technical\")\nburst = Option(\"Burst\", {shape: \"burst\", r: 280, color: \"#b5462e\"}, \"Loud, sticker-like\")\nideas = [\"a ribbon under the badge\", \"lettering around the rim\"]",
+      "root = Reply(choices, ideas)\nchoices = Compare(\"Badge shapes\", \"Three shapes on your drawing; pick one, then resize and recolour it.\", badge, [round, hex, burst])\nbadge = Tool(\"Badge\", \"A plain badge, ready for lettering.\", [circle, hexagon, star], [size, sides], [shape, color], \"Add badge\")\n$shape = \"round\"\n$r = 300\n$sides = 6\n$color = \"#1f3a5f\"\ncircle = Show($shape == \"round\", [Circle(500, 500, $r, $color)])\nhexagon = Show($shape == \"hex\", [Polygon(500, 500, $r, $sides, $color)])\nstar = Show($shape == \"burst\", [Radial(16, 500, 500, [Shape([[500 - $r * 0.2, 500 - $r * 0.78], [500, 500 - $r], [500 + $r * 0.2, 500 - $r * 0.78]], true, false, $color)]), Circle(500, 500, $r * 0.8, $color)])\nsize = RadiusHandle($r, 500, 500, \"Size\", 80, 460, -360 / $sides)\nsides = Show($shape == \"hex\", [CountHandle($sides, 500, 500, $r * 0.6, 3, 12, \"Sides\")])\nshape = SegmentedControl($shape, [{value: \"round\", label: \"Round\"}, {value: \"hex\", label: \"Straight sides\"}, {value: \"burst\", label: \"Burst\"}])\ncolor = Swatches($color, [\"#1f3a5f\", \"#b5462e\", \"#c9a227\", \"#3f8f4a\"], \"Colour\")\nround = Option(\"Round\", {shape: \"round\"}, \"Classic seal\")\nhex = Option(\"Hexagon\", {shape: \"hex\", sides: 6, color: \"#3f8f4a\"}, \"Flat-sided, technical\")\nburst = Option(\"Burst\", {shape: \"burst\", r: 280, color: \"#b5462e\"}, \"Loud, sticker-like\")\nideas = [\"a ribbon under the badge\", \"lettering around the rim\"]",
       "root = Reply(night)\nnight = Edit([Values([1], {paper: \"#10151f\"}), Recolour([1, 2], \"#111111\", \"#e8eaf0\"), Values([3], {handColor: \"#ffb340\"})])",
       "root = Reply(tidy)\ntidy = Edit([Delete([4]), Move([2, 3], 0, -60, 0.8), Order([2], \"below\", 3)])",
       "root = Reply(which)\nwhich = Ask(\"Which circle should be red?\", [\"the sun red\", \"the wheel red\"])",
