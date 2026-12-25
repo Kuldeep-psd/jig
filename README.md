@@ -117,3 +117,9 @@ npm run format:check
 ## Credits
 
 Icons are from [Lucide](https://lucide.dev) (ISC licence, copyright Lucide Contributors). The typeface is [Inter](https://rsms.me/inter/).
+
+## Licence
+
+[MIT](LICENSE), copyright Kuldeep Singh. Libraries, icons and the typeface keep their own licences.
+
+Made by [Kuldeep Singh](https://kuldes.com).
